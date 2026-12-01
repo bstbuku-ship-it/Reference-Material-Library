@@ -4,7 +4,7 @@
 let DB = {
   items: [], categories: [], accounts: [], trash: [], recent: [],
   settings: {
-    blockMainland: true, thumbSize: 180, nineCols: '4', nineRatio: '1/1',
+    blockMainland: true, thumbSize: 180, nineCols: '4', nineRatio: '1/1', nineSort: 'video-newest',
     theme: 'auto'
   },
   version: '1.3'
@@ -13,7 +13,7 @@ let DB = {
 /* ═══════════════════════════════════════════════════════
    APP CONFIG (版本与远程更新配置)
 ═══════════════════════════════════════════════════════ */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 // ⬇ 填入你的 GitHub 用户名/仓库名，例如 'buku-lhy/cailiao-ku'
 const GITHUB_REPO = 'bstbuku-ship-it/Reference-Material-Library';
 
@@ -101,7 +101,11 @@ let editingItemId = null, formTags = [], ctxCatId = null, ctxCardId = null, ctxC
 let trashSelectedIds = new Set();
 let galleryShots = [], galleryIndex = 0, currentNineGridItemId = null, galleryItemId = null;
 let nineGridSelectedIds = new Set(), nineLastClickedIdx = -1;
+// 🆕 2026-11-30：链接卡片的框选集合，用链接地址做身份（同一素材里链接不重复，
+// 删一个链接也不会让其余选中项错位）；和截图的选中互斥，只能二选一。
+let nineLinkSelectedUrls = new Set();
 let nineCtxCurrentIdx = -1; // 记录右键点击的是九宫格的哪张图
+let linkCtxUrl = ''; // 记录右键点击的是画廊里的哪条链接（链接右键菜单用）
 
 // 视觉颜色标签算法分配
 const TAG_PALETTE = [
@@ -180,12 +184,30 @@ function showToast(msg, type='success', opts) {
    LINK PARSING & CORS HANDLING (外网智能提取解析)
 ═══════════════════════════════════════════════════════ */
 const PLATFORMS = {
-  facebook: { key:'FB', bg:'#DBEAFE', color:'#1E40AF', icon:'ti-brand-facebook' },
-  instagram: { key:'IG', bg:'#FCE7F3', color:'#9D174D', icon:'ti-brand-instagram' },
-  youtube: { key:'YT', bg:'#FEE2E2', color:'#991B1B', icon:'ti-brand-youtube' },
-  pinterest: { key:'PIN', bg:'#FFE9EB', color:'#E60023', icon:'ti-brand-pinterest' },
-  web: { key:'WEB', bg:'#F3F4F6', color:'#374151', icon:'ti-link' }
+  facebook: { key:'FB', fullName:'Facebook', bg:'#DBEAFE', color:'#1E40AF', icon:'ti-brand-facebook' },
+  instagram: { key:'IG', fullName:'Instagram', bg:'#FCE7F3', color:'#9D174D', icon:'ti-brand-instagram' },
+  youtube: { key:'YT', fullName:'YouTube', bg:'#FEE2E2', color:'#991B1B', icon:'ti-brand-youtube' },
+  pinterest: { key:'PIN', fullName:'Pinterest', bg:'#FFE9EB', color:'#E60023', icon:'ti-brand-pinterest' },
+  web: { key:'WEB', fullName:'网站', bg:'#F3F4F6', color:'#374151', icon:'ti-link' }
 };
+
+// 🆕 2026-12-01：链接显示名——真实作者名（后台从公开页面读到的，存在 l.authorName）
+// > 链接地址里带的用户名（l.name，如 instagram.com/用户名/reel/… 的第一节）
+// > 平台全名（Instagram / Facebook / YouTube / Pinterest；不知名网站显示域名）。
+// 读不到作者名时绝不编一个“关联视频源”之类的假名字；以前存进库里的那几个假名字
+// （关联视频源／关联视频／关联原视频）显示时一律按“没读到”处理。
+const _LINK_BAD_NAMES = ['关联视频源', '关联视频', '关联原视频'];
+function linkDisplayName(l) {
+  if (!l) return '';
+  if (l.authorName && _LINK_BAD_NAMES.indexOf(l.authorName) === -1) return l.authorName;
+  if (l.name && l.name !== l.url && _LINK_BAD_NAMES.indexOf(l.name) === -1) return l.name;
+  const plat = detectPlatform(l.url || '');
+  if (plat === PLATFORMS.web) {
+    try { const h = new URL(l.url.startsWith('http') ? l.url : 'https://' + l.url).hostname.replace(/^www\./, ''); if (h) return h; } catch (e) {}
+    return '网站';
+  }
+  return plat.fullName || plat.key;
+}
 
 function isBlockedPlatform(s) {
   if (DB.settings && DB.settings.blockMainland === false) return false;
@@ -207,10 +229,16 @@ function isVideoLink(url) {
 function extractNameFromUrl(url) {
   try {
     const u = new URL(url.startsWith('http') ? url : 'https://'+url);
+    // YouTube：地址里没有用户名，作者名靠 oEmbed 读，这里不编名字
+    if (/youtube\.com|youtu\.be/i.test(u.hostname)) return '';
     const parts = u.pathname.split('/').filter(Boolean);
-    if(isVideoLink(url)) return parts[0] && !['reel','reels','watch','shorts','p'].includes(parts[0]) ? parts[0] : '关联视频源';
+    if(isVideoLink(url)) {
+      // instagram.com/用户名/reel/xxx → 第一节就是用户名；p/xxx、watch 这类没有用户名
+      if(parts[0] && !['reel','reels','watch','shorts','p'].includes(parts[0])) return parts[0];
+      return ''; // 🆕 2026-12-01：没有用户名就留空，不再写“关联视频源”假名字
+    }
     return parts.pop() || u.hostname;
-  } catch { return url; }
+  } catch { return ''; }
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -1024,6 +1052,7 @@ function ensureDefaults() {
   if (DB.settings.blockMainland === undefined) DB.settings.blockMainland = true;
   if (!DB.settings.thumbSize) DB.settings.thumbSize = 180;
   if (!DB.settings.nineCols) DB.settings.nineCols = '4';
+  if (!DB.settings.nineSort) DB.settings.nineSort = 'video-newest';
   if (!DB.settings.nineRatio) DB.settings.nineRatio = '1/1';
   if (!DB.settings.theme) DB.settings.theme = 'auto';
   if (!DB.settings.sortMode) DB.settings.sortMode = 'default';
@@ -1052,6 +1081,17 @@ function updateSetting(key, val) {
   ensureDefaults(); DB.settings[key] = val;
   applySettings();
   scheduleSave();
+}
+
+// 🆕 2026-11-30：画廊排版（列数／裁切比例）有两处入口——画廊工具栏和设置 → 外观主题，
+// 改任意一处都要把另一处的值同步过来，不然两边显示的不一样。
+function syncNineLayoutControls() {
+  if (document.getElementById('nine-col-quick')) document.getElementById('nine-col-quick').value = DB.settings.nineCols;
+  if (document.getElementById('nine-sort-quick')) document.getElementById('nine-sort-quick').value = DB.settings.nineSort || 'video-newest';
+  if (document.getElementById('nine-sort-quick')) document.getElementById('nine-sort-quick').value = DB.settings.nineSort || 'video-newest';
+  if (document.getElementById('nine-rat-quick')) document.getElementById('nine-rat-quick').value = DB.settings.nineRatio;
+  if (document.getElementById('set-nine-cols')) document.getElementById('set-nine-cols').value = DB.settings.nineCols;
+  if (document.getElementById('set-nine-ratio')) document.getElementById('set-nine-ratio').value = DB.settings.nineRatio;
 }
 
 function toggleSetting(key) {
@@ -1147,6 +1187,7 @@ function openSettings() {
   
   if (document.getElementById('set-thumb-quality')) document.getElementById('set-thumb-quality').value = String(DB.settings.thumbQuality);
   if (document.getElementById('set-memory-enabled')) document.getElementById('set-memory-enabled').className = DB.settings.saveMemory ? 'switch on' : 'switch';
+  syncNineLayoutControls(); // 🆕 2026-11-30：设置 → 外观主题里的画廊排版列数／裁切比例
   
   const tac = DB.settings.trashAutoClean || { enabled: false, days: 30, sizeMB: 0 };
   if (document.getElementById('set-trash-clean-enabled')) document.getElementById('set-trash-clean-enabled').className = tac.enabled ? 'switch on' : 'switch';
@@ -1159,19 +1200,24 @@ function openSettings() {
 function closeSettings() { if(document.getElementById('settings-modal')) document.getElementById('settings-modal').classList.remove('show'); }
 
 // 🆕 v1.6.0：设置 → 关于 → 更新日志——单独弹窗，叠在设置上面，关了回到设置（分层由 MutationObserver 自动处理）。
-function openChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) m.classList.add('show'); }
+function openChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) { m.style.zIndex = '1020'; m.classList.add('show'); } }
 function closeChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) m.classList.remove('show'); }
 
 // 2026-11-27：弹窗分层——后弹出的弹窗按打开顺序叠在上面（z-index 递增），下面的弹窗保留显示，
 // 只被上层更浅的遮罩盖住变灰；关掉上层后自动回到下层，不用重开设置。
 // 用 MutationObserver 跟住所有 .modal-overlay 的 show 变化，任何弹窗都自动分层，不用改各处调用。
 const __modalShowOrder = [];
+let __modalSyncing = false; // 🆕 2026-12-01：分层计算里改 class 会再触发 Observer，加一道重入锁，不让它自己调自己
 function __syncModalLayers() {
+  if (__modalSyncing) return;
+  __modalSyncing = true;
+  try {
   for (let i = __modalShowOrder.length - 1; i >= 0; i--) {
     if (!__modalShowOrder[i].classList.contains('show')) __modalShowOrder.splice(i, 1);
   }
   document.querySelectorAll('.modal-overlay.show').forEach(el => { if (!__modalShowOrder.includes(el)) __modalShowOrder.push(el); });
   __modalShowOrder.forEach((el, i) => { el.style.zIndex = String(1000 + i * 10); el.classList.toggle('modal-child', i > 0); });
+  } finally { __modalSyncing = false; }
 }
 if (typeof MutationObserver !== 'undefined') {
   const __modalObserver = new MutationObserver(muts => { if (muts.some(m => m.attributeName === 'class')) __syncModalLayers(); });
@@ -1306,6 +1352,11 @@ function renderLibrary() {
   if(document.getElementById('main-title')) document.getElementById('main-title').textContent = title;
   
   renderLibraryGrid(); 
+  // 2026-11-30：三个框选绑定挪到这里——原来在 renderLibraryGrid() 末尾，库是空的或没连文件夹时
+  // 它会提前 return，绑定一次都没跑过；挪出来后不管有没有卡片都能绑上（里面都有“只绑定一次”守卫）。
+  bindLibGridMarquee(); // 🆕 2026-11-26：空白处框选，只绑定一次
+  bindNineGridMarquee(); // 🆕 2026-11-27：画廊里也支持空白处框选，只绑定一次
+  bindTrashGridMarquee(); // 🆕 2026-11-30：回收站里也支持空白处框选，只绑定一次
 }
 
 function renderLibraryGrid() {
@@ -1357,10 +1408,14 @@ function renderLibraryGrid() {
 
   if(grid) {
     grid.innerHTML = visibleItems.map(it => {
+      // 🆕 2026-11-30：封面可以是视频的封面缩略图——被设为封面的链接优先于图片封面
+      const coverLink = getItemCoverLink(it);
       const pinned = (it.shots||[]).find(s=>s.pinned) || (it.shots||[])[0];
       const isVid = pinned && pinned.type === 'reel';
-      const thHtml = pinned ? getShotImgHtml(pinned) : `<i class="ti ti-photo" style="font-size:36px;color:var(--txm)"></i>`;
-      const reelOverlay = isVid && pinned.url.match(/youtu/) ? '' : (isVid ? `<div class="reel-preview-wrap"><i class="ti ti-player-play-filled"></i></div>` : '');
+      const thHtml = coverLink
+        ? `<img class="card-cover-link-img" src="${escapeHtml(coverLink.thumb)}" style="width:100%;height:100%;object-fit:cover;">`
+        : (pinned ? getShotImgHtml(pinned) : `<i class="ti ti-photo" style="font-size:36px;color:var(--txm)"></i>`);
+      const reelOverlay = coverLink ? '' : (isVid && pinned.url.match(/youtu/) ? '' : (isVid ? `<div class="reel-preview-wrap"><i class="ti ti-player-play-filled"></i></div>` : ''));
       
       // 🆕 v1.4：命中搜索关键字时，把标题/标签里匹配到的片段高亮出来，方便一眼定位
       // 安全审计 2026-11-27（C-01）：没搜索词时标题原样拼进 innerHTML，导入备份里带 <img onerror> 的标题会直接执行；无搜索词也要转义。
@@ -1378,12 +1433,17 @@ function renderLibraryGrid() {
     }).join('');
   }
   setupLibGridLazyLoad(); // 🆕 v1.5：卡片封面图懒加载，滚动到视野附近才去读
+  // 🆕 2026-11-30：链接封面图加载失败（对方删图／防盗链）时换成图片图标，不留破图
+  document.querySelectorAll('.card-cover-link-img').forEach(img => {
+    img.addEventListener('error', () => {
+      const wrap = img.parentElement;
+      if (wrap) wrap.innerHTML = `<i class="ti ti-photo" style="font-size:36px;color:var(--txm)"></i>`;
+    });
+  });
   bindLibGridScroll(); // 🆕 v1.5-fix2：无限滚动的滚动监听（只绑定一次）
   scheduleLibGridLoadMore(); // 🆕 v1.5-fix2：内容不足一屏时也自动补下一页，避免滚不动
   renderDetailPanel();
   updateLibBatchBar(); // 🆕 v1.4：每次重渲染都同步一下批量操作条的状态（数量/显隐）
-  bindLibGridMarquee(); // 🆕 2026-11-26：空白处框选，只绑定一次
-  bindNineGridMarquee(); // 🆕 2026-11-27：画廊里也支持空白处框选，只绑定一次
 }
 
 // 🆕 v1.5：主页卡片封面图懒加载引擎。每次重渲染网格都会把 DOM 节点全部换掉，所以每次都要重新绑定观察器。
@@ -1443,7 +1503,7 @@ function setupLibGridLazyLoad() {
 
   document.querySelectorAll('#grid .card').forEach(el => {
     const item = DB.items.find(i => i.id === el.getAttribute('data-id'));
-    if (!item) return;
+    if (!item || getItemCoverLink(item)) return; // 封面是链接图的不用懒加载图片
     const shot = getItemCoverShot(item);
     if (!shot || window.blobCache[shot.id]) return; // 没有封面图，或者已经加载过了，不用再观察
     libGridObserver.observe(el);
@@ -1451,7 +1511,7 @@ function setupLibGridLazyLoad() {
 }
 async function loadCardCoverInto(cardEl) {
   const item = DB.items.find(i => i.id === cardEl.getAttribute('data-id'));
-  if (!item) return;
+  if (!item || getItemCoverLink(item)) return; // 封面是链接图的不用再换成图片
   const shot = getItemCoverShot(item);
   if (!shot) return;
   await ensureDisplayBlob(item, shot, 'card');
@@ -1620,10 +1680,13 @@ function bindLibGridMarquee() {
   });
 }
 
-// 🆕 2026-11-27：画廊（九宫格）里也支持空白处框选，和主界面一样。
+// 🆕 2026-11-30：画廊（九宫格）里也支持空白处框选，和主界面一样。
 // 在九宫格空白处按下鼠标拖出一个框，框住的小图全部进选中，工具栏的选中数跟着变；
 // 空白处单击一下则取消已有的选中。只在九宫格模式下生效，思维导图模式没有小图、不框选；
 // 从小图上按下去的是拖图排序，不触发框选。
+// 🆕 2026-11-30：链接卡片也能框选，但只在同类之间生效——一次框选只能选截图或
+// 只能选链接，两种混在一起框选不成功（框住的什么都不选，并提示一句），因为
+// 两边的批量操作不一样（截图是导出／扔回收站，链接是批量复制），混选没法做事。
 let nineMarqueeBound = false;
 function bindNineGridMarquee() {
   const container = document.getElementById('nine-container');
@@ -1633,10 +1696,10 @@ function bindNineGridMarquee() {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (nineViewMode === 'mindmap') return;
     if (e.target.closest('.nine-item') || e.target.closest('button')) return;
-    if (!container.querySelector('.nine-item[data-nine-idx]')) return;
+    if (!container.querySelector('.nine-item[data-nine-idx]') && !container.querySelector('.nine-link-item')) return;
     e.preventDefault(); // 防止拖动时选中页面文字
     const startX = e.clientX, startY = e.clientY;
-    let rectEl = null, moved = false;
+    let rectEl = null, moved = false, mixed = false;
     const onMove = (ev) => {
       const dx = ev.clientX - startX, dy = ev.clientY - startY;
       if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
@@ -1657,8 +1720,25 @@ function bindNineGridMarquee() {
         const b = el.getBoundingClientRect();
         if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) hit.add(parseInt(el.getAttribute('data-nine-idx'), 10));
       });
-      nineGridSelectedIds = hit;
+      const hitLinks = new Set();
+      container.querySelectorAll('.nine-link-item[data-link-url]').forEach(el => {
+        const b = el.getBoundingClientRect();
+        if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) hitLinks.add(el.getAttribute('data-link-url'));
+      });
+      mixed = hit.size > 0 && hitLinks.size > 0;
+      if (mixed) {
+        // 截图和链接混在一起：框选不成功，什么都不选
+        nineGridSelectedIds = new Set();
+        nineLinkSelectedUrls = new Set();
+      } else if (hitLinks.size > 0) {
+        nineLinkSelectedUrls = hitLinks;
+        nineGridSelectedIds = new Set();
+      } else {
+        nineGridSelectedIds = hit;
+        nineLinkSelectedUrls = new Set();
+      }
       updateNineItemSelectionUI();
+      updateNineLinkSelectionUI();
       updateNineGridToolbar(); // 拖的时候工具栏的选中数跟着变
     };
     const onUp = () => {
@@ -1666,10 +1746,64 @@ function bindNineGridMarquee() {
       window.removeEventListener('mouseup', onUp);
       if (rectEl) rectEl.remove();
       if (!moved) {
-        // 空白处单击：取消已有的选中
-        if (nineGridSelectedIds.size) { nineGridSelectedIds.clear(); updateNineItemSelectionUI(); updateNineGridToolbar(); }
+        // 空白处单击：取消已有的选中（截图和链接都取消）
+        if (nineGridSelectedIds.size || nineLinkSelectedUrls.size) { nineGridSelectedIds.clear(); nineLinkSelectedUrls.clear(); updateNineItemSelectionUI(); updateNineLinkSelectionUI(); updateNineGridToolbar(); }
       } else {
+        if (mixed) showToast('截图和链接不能一起框选', 'error');
         updateNineGridToolbar();
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  });
+}
+
+// 🆕 2026-11-30：回收站里也支持空白处框选，和主界面、画廊同一套橡皮筋。
+// 在回收站空白处按下鼠标拖出一个框，框住的残骸卡片全部进选中，工具栏的锁定数跟着变；
+// 空白处单击一下则取消已有的选中。从卡片上按下去的是点选／勾选，不触发框选。
+let trashMarqueeBound = false;
+function bindTrashGridMarquee() {
+  // 绑在回收站的滚动容器上（和主界面绑 #grid-wrapper 一个道理）：容器撑满整个视图，
+  // 卡片下面的空白处也在容器里，框选从那起也能起框；只绑 #trash-grid 的话下面空白处点不到。
+  const wrap = document.querySelector('#view-trash .grid-container');
+  if (!wrap || trashMarqueeBound) return;
+  trashMarqueeBound = true;
+  wrap.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest('.trash-card') || e.target.closest('button') || e.target.closest('.empty-state')) return;
+    if (!wrap.querySelector('.trash-card[data-id]')) return;
+    e.preventDefault(); // 防止拖动时选中页面文字
+    const startX = e.clientX, startY = e.clientY;
+    let rectEl = null, moved = false;
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX, dy = ev.clientY - startY;
+      if (!moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+      if (!moved) {
+        moved = true;
+        rectEl = document.createElement('div');
+        rectEl.id = 'lib-marquee';
+        document.body.appendChild(rectEl);
+      }
+      const x = Math.min(startX, ev.clientX), y = Math.min(startY, ev.clientY);
+      const w = Math.abs(dx), h = Math.abs(dy);
+      rectEl.style.left = x + 'px'; rectEl.style.top = y + 'px';
+      rectEl.style.width = w + 'px'; rectEl.style.height = h + 'px';
+      const r = { left: x, top: y, right: x + w, bottom: y + h };
+      const hit = new Set();
+      wrap.querySelectorAll('.trash-card[data-id]').forEach(el => {
+        const b = el.getBoundingClientRect();
+        if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) hit.add(el.getAttribute('data-id'));
+      });
+      trashSelectedIds = hit;
+      updateTrashToolbar();
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (rectEl) rectEl.remove();
+      if (!moved) {
+        // 空白处单击：取消已有的选中
+        if (trashSelectedIds.size) { trashSelectedIds.clear(); updateTrashToolbar(); }
       }
     };
     window.addEventListener('mousemove', onMove);
@@ -1800,11 +1934,39 @@ function openMergeModal() {
   if (confirmInput) confirmInput.value = '';
   const tip = document.getElementById('merge-tip');
   if (tip) tip.textContent = `将选中的 ${ids.length} 项合并为一项，请输入合并后的文件夹名称，原图都会保留。`;
+  // 🆕 v1.6.0：合并选分类——选中的几项不在同一个分类、或都没分类时，让用户选一个分类（可新建）；
+  // 都在同一个分类时不弹，直接沿用那个分类
+  const cats = new Set(ids.map(id => { const it = DB.items.find(i => i.id === id); return it ? (it.categoryId || '') : ''; }));
+  const needPick = cats.size > 1 || (cats.size === 1 && cats.has(''));
+  const catRow = document.getElementById('merge-cat-row');
+  const catSel = document.getElementById('f-merge-category');
+  const catNew = document.getElementById('f-merge-category-new');
+  if (catRow && catSel) {
+    if (!needPick) {
+      catRow.style.display = 'none';
+    } else {
+      catRow.style.display = 'block';
+      catSel.innerHTML = '';
+      DB.categories.forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; catSel.appendChild(o); });
+      const oNew = document.createElement('option'); oNew.value = '__new__'; oNew.textContent = '＋新建分类…'; catSel.appendChild(oNew);
+      const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = '不分组（保持无分类）'; catSel.appendChild(oNone);
+      const baseCat = base ? (base.categoryId || '') : '';
+      catSel.value = (baseCat && DB.categories.some(c => c.id === baseCat)) ? baseCat : '';
+      if (catNew) { catNew.value = ''; catNew.style.display = catSel.value === '__new__' ? 'block' : 'none'; }
+      if (tip) tip.textContent += '这几项需要选一个分类：下面选一个，合并后的素材放进去（可以新建）。';
+    }
+  }
   const modal = document.getElementById('merge-modal');
   if (modal) modal.classList.add('show');
   if (input) { input.focus(); input.select(); }
 }
 function closeMergeModal() { const m = document.getElementById('merge-modal'); if (m) m.classList.remove('show'); }
+// 🆕 v1.6.0：合并选分类——下拉框选到「＋新建分类…」时才显示新分类名称输入框
+function onMergeCategoryChange() {
+  const sel = document.getElementById('f-merge-category');
+  const newInput = document.getElementById('f-merge-category-new');
+  if (sel && newInput) newInput.style.display = sel.value === '__new__' ? 'block' : 'none';
+}
 async function confirmMergeSelected() {
   const input = document.getElementById('f-merge-name');
   const name = input ? input.value.trim() : '';
@@ -1816,20 +1978,39 @@ async function confirmMergeSelected() {
   if (!base.shots) base.shots = [];
   if (!base.tags) base.tags = [];
   if (!base.links) base.links = [];
-  if (isDuplicateItemTitle(name, base.categoryId, base.id)) { showToast(`该分类下已存在同名素材「${name}」，请换一个名称`, 'error'); return; }
-  // 合并是不可逆操作（来源文件夹会被删掉），点确定之前必须先输入「合并」两字确认，没输对就什么都不动
+  // 合并是不可逆操作（来源文件夹会被删掉），点确定之前必须先输入「确认合并」四字确认，没输对就什么都不动
   const confirmInput = document.getElementById('f-merge-confirm');
   const typed = confirmInput ? confirmInput.value.trim() : '';
-  if (typed !== '合并') { showToast('输入内容不匹配，请重新输入「合并」两个字', 'warning'); return; }
+  if (typed !== '确认合并') { showToast('输入内容不匹配，请重新输入「确认合并」四个字', 'warning'); return; }
+  // 🆕 v1.6.0：合并选分类——弹了分类选择时按用户选的定；没弹时沿用底那项的分类
+  let targetCatId = base.categoryId || '';
+  const catRow = document.getElementById('merge-cat-row');
+  if (catRow && catRow.style.display !== 'none') {
+    const catSel = document.getElementById('f-merge-category');
+    const v = catSel ? catSel.value : '';
+    if (v === '__new__') {
+      const catNew = document.getElementById('f-merge-category-new');
+      const newName = catNew ? catNew.value.trim() : '';
+      if (!newName) { showToast('请输入新分类的名称', 'warning'); return; }
+      if (DB.categories.some(c => (c.name || '').trim().toLowerCase() === newName.toLowerCase())) { showToast(`已存在同名分类「${newName}」`, 'error'); return; }
+      targetCatId = uid();
+      DB.categories.push({ id: targetCatId, name: newName });
+    } else {
+      targetCatId = v || '';
+    }
+  }
+  if (isDuplicateItemTitle(name, targetCatId, base.id)) { showToast(`该分类下已存在同名素材「${name}」，请换一个名称`, 'error'); return; }
   closeMergeModal();
   // 先改名搬文件夹（改名失败就什么都不动，直接退出）
   const oldTitle = base.title;
+  const oldCatId = base.categoryId;
   const oldPath = getItemFolderPath(base);
   base.title = name;
+  base.categoryId = targetCatId;
   const newPath = getItemFolderPath(base);
   if (dirHandle && oldPath !== newPath) {
     const ok = await renameItemFolderWithFiles(base, oldPath, newPath);
-    if (!ok) { base.title = oldTitle; showToast('合并失败：文件夹改名未成功，什么都没改', 'error'); return; }
+    if (!ok) { base.title = oldTitle; base.categoryId = oldCatId; showToast('合并失败：文件夹改名未成功，什么都没改', 'error'); return; }
   }
   let failedShots = 0;
   // 🆕 2026-11-26：合并后只留一个封面——先点的那项的封面。原来搬图时把来源项的 pinned 也一起搬过来了，
@@ -1889,8 +2070,13 @@ function renderDetailPanel() {
   
   const pinned = (item.shots||[]).find(s=>s.pinned) || (item.shots||[])[0];
   const cvI = document.getElementById('cover-img'), cvIc = document.getElementById('cover-icon');
-  
-  if (pinned) {
+
+  // 🆕 2026-11-30：封面是视频链接的封面图时，详情大图也用这张
+  const coverLink = getItemCoverLink(item);
+  if (coverLink) {
+    if (cvI) { cvI.src = coverLink.thumb; cvI.style.display = 'block'; }
+    if (cvIc) cvIc.style.display = 'none';
+  } else if (pinned) {
     if (pinned.type === 'reel') {
       const ytm = pinned.url && pinned.url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([^"&?\/\s]{11})/);
       if (ytm && cvI) { cvI.src = `https://i.ytimg.com/vi/${ytm[1]}/hqdefault.jpg`; cvI.style.display = 'block'; if(cvIc) cvIc.style.display = 'none'; }
@@ -1919,9 +2105,12 @@ function renderDetailPanel() {
   const lList = document.getElementById('links-list');
   if(lList) {
     lList.innerHTML = (item.links||[]).map((l, i) => {
-      const plat = detectPlatform(l.url), isVid = isVideoLink(l.url), pName = l.name && l.name !== l.url ? l.name : plat.key;
-      // v1.5-fix3：FB 头像已移除（Whitaker 决定 A）。FB 链接一律显示通用平台图标，不再调 Graph API。
-      const avatarHtml = `<i class="${isVid ? 'ti ti-player-play-filled' : plat.icon}"></i>`;
+      const plat = detectPlatform(l.url), isVid = isVideoLink(l.url), pName = linkDisplayName(l);
+      // 🆕 2026-11-30：链接左边的头像换成抓到的封面缩略图（不是以前的 FB Graph 头像，
+      // 那个已按 Whitaker 决定 A 移除、不再调 Graph API）；拿不到封面时仍显示平台图标。
+      // 图盖在图标上面（图标在下层当兜底），图加载失败就隐藏、露出图标。
+      const thumb = (l.thumb && /^https?:\/\//i.test(l.thumb)) ? l.thumb : '';
+      const avatarHtml = `<i class="${isVid ? 'ti ti-player-play-filled' : plat.icon}"></i>${thumb ? `<img class="link-avatar-img" src="${escapeHtml(thumb)}" alt="">` : ''}`;
       return `<div class="link-row">
         <div class="link-avatar" style="background:${plat.bg};color:${plat.color}">${avatarHtml}</div>
         <div class="link-info"><div class="link-name" title="${escapeHtml(pName)}">${escapeHtml(pName)}</div><div class="link-url" title="${escapeHtml(l.url)}">${escapeHtml(l.url)}</div></div>
@@ -1930,6 +2119,10 @@ function renderDetailPanel() {
         <i class="ti ti-x link-action danger" title="抹除此链接" data-act="__h113" data-evt="click" data-act-args="${JSON.stringify([i]).replace(/"/g, "&quot;")}"></i>
       </div>`;
     }).join('');
+    // 🆕 2026-11-30：头像里的封面图加载失败就藏起来，露出下面的平台图标
+    lList.querySelectorAll('.link-avatar-img').forEach(img => {
+      img.addEventListener('error', () => { img.style.display = 'none'; });
+    });
   }
   
   const sGrid = document.getElementById('shots-grid');
@@ -1966,6 +2159,12 @@ function renderDetailPanel() {
       if (selectedId === item.id && _dpMissing() < _dpBefore) renderDetailPanel();
     }).catch(() => {});
   }
+
+  // 🆕 2026-11-30：详情里链接没封面的静默补抓一次，抓到后头像换成封面图（requestLinkThumb
+  // 成功时会重画详情面板；24 小时内失败过的不会重复抓，所以不会反复触发）。
+  // 🆕 2026-12-01：封面已有的老链接也走一遍，补读作者名（requestLinkThumb 内部会判断
+  // 该不该抓，没封面没作者名才发请求，什么都不缺的直接返回）。
+  (item.links || []).forEach((l, i) => { requestLinkThumb(item.id, i, { silent: true }); });
 }
 
 function addLinkFromInput() {
@@ -1982,9 +2181,64 @@ function addLinkFromInput() {
     return;
   }
   it.links.push({url:v, name:extractNameFromUrl(v)});
+  requestLinkThumb(it.id, it.links.length - 1); // 🆕 2026-11-30：新粘的链接自动去后台取封面图
   document.getElementById('link-input').value=''; document.getElementById('link-input').classList.remove('error'); errBox.style.display='none'; renderDetailPanel(); scheduleSave();
 }
 function removeLink(i) { const it=DB.items.find(x=>x.id===selectedId); if(it) { pushUndoSnapshot(it.id, '删除链接'); it.links.splice(i,1); renderDetailPanel(); scheduleSave(); } }
+
+// 🆕 2026-11-30：链接封面缩略图——把链接发给后台 Service Worker 抓公开封面（og:image 等），
+// 抓到的地址存在链接记录里（thumb / thumbStatus / thumbFetchedAt），画廊里按它显示。
+// 已有封面的不再抓；24 小时内失败过的不重复抓；同一个链接同时只抓一次。
+const _linkThumbInflight = new Set();
+function thumbFailText(reason) {
+  switch (reason) {
+    case 'login-required': return '需要登录';
+    case 'timeout': return '对方网站超时没响应';
+    case 'invalid-url': return '链接格式不对';
+    case 'fetch-failed': return '连不上对方网站';
+    case 'no-thumb': return '没找到公开封面';
+    default:
+      if (typeof reason === 'string' && reason.indexOf('http-') === 0) return '对方网站返回 ' + reason.slice(5);
+      return '没找到公开封面';
+  }
+}
+async function requestLinkThumb(itemId, linkIdx, opts) {
+  const silent = !!(opts && opts.silent);
+  const item = DB.items.find(x => x.id === itemId); if (!item) return;
+  const link = (item.links || [])[linkIdx]; if (!link) return;
+  const needThumb = !link.thumb;
+  // 🆕 2026-12-01：作者名没读到过、或上次读失败已超过 24 小时，就再读一次——
+  // 哪怕封面已经有了（老链接只有封面、没有作者名，也要补读一次作者名）。
+  const needAuthor = !link.authorName && !(link.authorFetchedAt && Date.now() - link.authorFetchedAt < 24 * 3600 * 1000);
+  if (!needThumb && !needAuthor) return;
+  if (needThumb && link.thumbStatus === 'failed' && link.thumbFetchedAt && Date.now() - link.thumbFetchedAt < 24 * 3600 * 1000 && !needAuthor) return;
+  const url = link.url; if (!url || _linkThumbInflight.has(url)) return;
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
+  _linkThumbInflight.add(url);
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'fetch-link-thumb', url });
+    // 作者名和封面图同一趟回来：作者名读到了就存下来（详情和画廊的名字都靠它），
+    // 没封面但读到了作者名也不丢——作者名照样存。
+    if (res && res.author) { link.authorName = res.author; link.authorStatus = 'ok'; }
+    else { link.authorStatus = 'failed'; }
+    link.authorFetchedAt = Date.now();
+    if (res && res.ok && res.thumb) {
+      link.thumb = res.thumb; link.thumbStatus = 'ok'; link.thumbFetchedAt = Date.now();
+    } else if (needThumb) {
+      link.thumbStatus = 'failed'; link.thumbFetchedAt = Date.now();
+      if (!silent) showToast(`⚠️ ${detectPlatform(url).key} 链接拿不到封面图（${thumbFailText(res && res.reason)}），先用图标占位`, 'warning');
+    }
+    scheduleSave();
+    if (currentNineGridItemId === itemId) renderNineGrid();
+    // 🆕 2026-11-30：封面抓到了，详情里那条链接的头像也要换成封面图
+    // 🆕 2026-12-01：作者名抓到了也要重画详情，不然名字还是旧的平台简称
+    if (selectedId === itemId && res && ((res.ok && res.thumb) || res.author)) renderDetailPanel();
+  } catch (e) {
+    link.authorStatus = 'failed'; link.authorFetchedAt = Date.now();
+    if (needThumb) { link.thumbStatus = 'failed'; link.thumbFetchedAt = Date.now(); }
+    scheduleSave();
+  } finally { _linkThumbInflight.delete(url); }
+}
 
 function copyAllLinks() {
   const item = (DB.items).find(x=>x.id===selectedId);
@@ -2014,6 +2268,7 @@ async function handleShotUpload(e) {
   if (dirHandle) {
     const itemDir = await getDirHandleByPath(dirHandle, getItemFolderPath(item), true);
     let seq = item.shots.filter(s => s.type !== 'reel').length + 1;
+    const newShots = [];
     for (const f of files) {
       const sId = uid(); const ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
       const shot = { id: sId, ext, pinned: false, addedAt: Date.now() };
@@ -2022,12 +2277,14 @@ async function handleShotUpload(e) {
         const fh = await itemDir.getFileHandle(fName, { create: true });
         const w = await fh.createWritable(); await w.write(f); await w.close();
         shot.fileName = fName;
-        item.shots.push(shot);
+        newShots.push(shot);
         // 2026-11-27：显示用的地址必须从刚写好的那份文件生成，不能拿桌面原文件 f——
         // 原文件一删，blob: 地址就失效，详情面板再打开就是空白（缓存还留着失效地址）。
         setShotBlob(sId, await fh.getFile()); count++; seq++;
       } catch(err) {}
     }
+    // 🆕 2026-11-30：新图按当前排序方式放队首还是队尾（最新在前就放最前面），整批一起放
+    appendShotsBySort(item, newShots);
     if (count > 0 && !item.shots.some(s => s.pinned)) item.shots[0].pinned = true;
     e.target.value = ''; renderDetailPanel(); renderLibraryGrid();
     // 实时刷新素材预览（九宫格）弹窗，无需手动重进
@@ -2050,6 +2307,8 @@ function setPinnedShotAndReorder(item, idx) {
   shot.pinned = true;
   item.shots.forEach(s => { s.pinned = false; });
   item.shots.unshift(shot);
+  // 🆕 2026-11-30：点了图片的“设为封面”，链接封面就让位
+  item.coverLinkUrl = '';
 }
 
 function pinShot(idx) { const it=DB.items.find(x=>x.id===selectedId); if(it) { setPinnedShotAndReorder(it, idx); renderDetailPanel(); renderLibraryGrid(); scheduleSave(); } }
@@ -2151,11 +2410,38 @@ function showContextMenu(e, menuId, id) {
         ? `<i class="ti ti-package"></i> 打包导出选中项 (${nineGridSelectedIds.size})`
         : `<i class="ti ti-download"></i> 将此图另存到桌面`;
     }
+    // 2026-11-30：多选时扔进回收站也是批量操作，文案跟着选中的张数变，单张时才写“这张图”
+    const trashItem = document.getElementById('ctx-nine-trash-item');
+    if (trashItem) {
+      trashItem.innerHTML = isBatch
+        ? `<i class="ti ti-trash"></i> 把这 ${nineGridSelectedIds.size} 张图扔进回收站`
+        : `<i class="ti ti-trash"></i> 把这张图扔进回收站`;
+    }
     // 复制剪贴板 / 设为封面 只支持单张操作，多选时隐藏这两项，避免误导
     const copyItem = document.getElementById('ctx-nine-copy-item');
     const pinItem = document.getElementById('ctx-nine-pin-item');
     if (copyItem) copyItem.style.display = isBatch ? 'none' : 'flex';
     if (pinItem) pinItem.style.display = isBatch ? 'none' : 'flex';
+  }
+  // 🆕 2026-11-30：链接右键菜单——有封面图才能“设为封面”，已经是封面时只显示“取消封面”
+  // 🆕 2026-12-01：多选时复制／打开／删除三项都按选中的条数批量处理（跟图片右键菜单一样）
+  if (menuId === 'ctx-link') {
+    const item = DB.items.find(i => i.id === currentNineGridItemId);
+    const link = item && (item.links || []).find(l => l.url === linkCtxUrl);
+    const hasThumb = !!(link && link.thumb && /^https?:\/\//i.test(link.thumb));
+    const isCover = !!(item && item.coverLinkUrl === linkCtxUrl);
+    const targets = getLinkCtxTargets();
+    const isBatch = targets.length > 1;
+    const copyItem = document.getElementById('ctx-link-copy-item');
+    if (copyItem) copyItem.innerHTML = isBatch ? `<i class="ti ti-copy"></i> 批量复制 ${targets.length} 个链接` : `<i class="ti ti-copy"></i> 复制链接`;
+    const openItem = document.getElementById('ctx-link-open-item');
+    if (openItem) openItem.innerHTML = isBatch ? `<i class="ti ti-external-link"></i> 批量打开 ${targets.length} 个链接` : `<i class="ti ti-external-link"></i> 在新标签页打开`;
+    const delItem = document.getElementById('ctx-link-del-item');
+    if (delItem) delItem.innerHTML = isBatch ? `<i class="ti ti-trash"></i> 删除这 ${targets.length} 条链接` : `<i class="ti ti-trash"></i> 删除这条链接`;
+    const pinItem = document.getElementById('ctx-link-pin-item');
+    const unpinItem = document.getElementById('ctx-link-unpin-item');
+    if (pinItem) pinItem.style.display = (!isBatch && hasThumb && !isCover) ? 'flex' : 'none';
+    if (unpinItem) unpinItem.style.display = (!isBatch && isCover) ? 'flex' : 'none';
   }
   const menu = document.getElementById(menuId);
   if (!menu) return;
@@ -2296,6 +2582,7 @@ document.addEventListener('paste', async (e) => {
       item.links = item.links || [];
       if (item.links.some(l => l.url === v)) { showToast('该链接已存在，未重复添加', 'warning'); return; }
       item.links.push({ url: v, name: extractNameFromUrl(v) });
+      requestLinkThumb(item.id, item.links.length - 1); // 🆕 2026-11-30：新粘的链接自动去后台取封面图
       renderDetailPanel(); scheduleSave();
       showToast(`🔗 已将剪贴板链接关联到「${item.title}」`);
     });
@@ -2310,6 +2597,7 @@ document.addEventListener('paste', async (e) => {
   item.shots = item.shots || [];
   let count = 0;
   let seq = item.shots.filter(s => s.type !== 'reel').length + 1;
+  const newShots = [];
 
   for (const ci of imgItems) {
     const file = ci.getAsFile(); if (!file) continue;
@@ -2324,7 +2612,7 @@ document.addEventListener('paste', async (e) => {
       const fh = await itemDir.getFileHandle(fName, { create: true });
       const w = await fh.createWritable(); await w.write(file); await w.close();
       shot.fileName = fName;
-      item.shots.push(shot);
+      newShots.push(shot);
       // 2026-11-27：显示用的地址必须从刚写好的那份文件生成，不能拿剪贴板原文件（见上传处同款修复）。
       setShotBlob(sId, await fh.getFile());
       count++; seq++;
@@ -2332,6 +2620,8 @@ document.addEventListener('paste', async (e) => {
   }
 
   if (count > 0) {
+    // 🆕 2026-11-30：新图按当前排序方式放队首还是队尾（最新在前就放最前面），整批一起放
+    appendShotsBySort(item, newShots);
     if (!item.shots.some(s => s.pinned)) item.shots[0].pinned = true;
     renderDetailPanel(); renderLibraryGrid();
     // 实时刷新素材预览（九宫格）弹窗，无需手动重进
@@ -2668,14 +2958,17 @@ async function openNineGridModal(itemId) {
   const item = items.find(i => i.id === itemId); if (!item) return;
   
   currentNineGridItemId = itemId;
-  nineGridSelectedIds.clear(); nineLastClickedIdx = -1; nineCtxCurrentIdx = -1;
+  nineGridSelectedIds.clear(); nineLinkSelectedUrls.clear(); nineLastClickedIdx = -1; nineCtxCurrentIdx = -1;
   ensureDefaults();
-  
+
+  // 🆕 2026-11-30：画廊默认就是按当前排序方式排（视频在前、图片最新在前）——
+  // 没手动调过顺序的素材，打开就按这个排；手动拖过顺序的（customOrder）不再重排。
+  if (!item.customOrder) sortShotsByMode(item);
+
   const total = (item.shots || []).filter(s => s.type !== 'reel').length;
   if(document.getElementById('nine-title')) document.getElementById('nine-title').textContent = `${item.title}`;
   
-  if(document.getElementById('nine-col-quick')) document.getElementById('nine-col-quick').value = DB.settings.nineCols;
-  if(document.getElementById('nine-rat-quick')) document.getElementById('nine-rat-quick').value = DB.settings.nineRatio;
+  syncNineLayoutControls(); // 🆕 2026-11-30：画廊工具栏和设置 → 外观主题两边的排版值一起同步
   
   updateNineGridToolbar();
   if(document.getElementById('nine-grid-modal')) document.getElementById('nine-grid-modal').classList.add('show');
@@ -2683,11 +2976,15 @@ async function openNineGridModal(itemId) {
   // 🆕 v1.5：只在真正打开这个素材夹子时才去读它自己的图片（懒加载），而不是开机时全部读完
   await ensureItemDisplayBlobsLoaded(item, 'nine');
   if (currentNineGridItemId === itemId) renderNineGrid(); // 加载完再刷新一次真正显示图片；用户已经切走/关掉了就不用再刷
+  // 🆕 2026-11-30：画廊打开时，没封面的链接静默补抓一次（24 小时内失败过的不重复抓）。
+  (item.links || []).forEach((l, i) => { if (!l.thumb) requestLinkThumb(itemId, i, { silent: true }); });
 }
 
 // 无框复选与 Shift 区间连选核心引擎
 function handleNineItemClick(idx, event) {
   if (event.button !== 0) return; // 限定只响应鼠标左键，规避右键弹出菜单导致的选中混乱
+  // 🆕 2026-11-30：截图和链接的选中互斥，点截图先把链接那边的选中清掉
+  if (nineLinkSelectedUrls.size) { nineLinkSelectedUrls.clear(); updateNineLinkSelectionUI(); }
   
   // Shift 区间连选魔法框架
   if (event.shiftKey && nineLastClickedIdx !== -1) {
@@ -2722,6 +3019,147 @@ function updateNineItemSelectionUI() {
   });
 }
 
+// 只更新链接卡片选中态的视觉样式，不重建 DOM（和上面截图那套一样）
+function updateNineLinkSelectionUI() {
+  const container = document.getElementById('nine-container');
+  if (!container) return;
+  container.querySelectorAll('.nine-link-item[data-link-url]').forEach(el => {
+    el.classList.toggle('nine-selected', nineLinkSelectedUrls.has(el.getAttribute('data-link-url')));
+  });
+}
+
+// 🆕 2026-11-30：批量复制选中的链接卡片，一行一个链接，粘到别处能批量打开。
+// 复制后选中保留（和截图的批量导出一样），方便再点一次或接着框选。
+async function copySelectedLinks() {
+  const urls = [...nineLinkSelectedUrls];
+  if (!urls.length) return;
+  try {
+    await navigator.clipboard.writeText(urls.join('\n'));
+    showToast(`✅ 已复制 ${urls.length} 个链接（一行一个）`);
+  } catch (e) {
+    showToast('浏览器限制了本次复制操作', 'error');
+  }
+}
+
+// 🆕 2026-11-30：链接右键菜单——复制这一条链接。
+function copyLinkByUrl(url) {
+  document.getElementById('ctx-link')?.classList.remove('show');
+  if (!url) return;
+  navigator.clipboard.writeText(url)
+    .then(() => showToast('✅ 链接已复制'))
+    .catch(() => showToast('浏览器限制了本次复制操作', 'error'));
+}
+
+// 🆕 2026-12-01：链接右键菜单——多选时按选中的条数批量处理（跟图片的右键菜单一个道理）。
+// 右键点的那条在多选范围内才算批量；否则只处理右键点的这一条。
+function getLinkCtxTargets() {
+  if (nineLinkSelectedUrls.size > 1 && nineLinkSelectedUrls.has(linkCtxUrl)) return Array.from(nineLinkSelectedUrls);
+  return linkCtxUrl ? [linkCtxUrl] : [];
+}
+
+// 🆕 2026-11-30：链接右键菜单——删除这一条链接（只删链接记录，不动截图）。
+function removeGalleryLinkByUrl(url) {
+  removeGalleryLinksByUrls(url ? [url] : []);
+}
+
+// 🆕 2026-12-01：链接右键菜单——批量删除选中的多条链接（一次快照，可撤销一次全回）。
+function removeGalleryLinksByUrls(urls) {
+  document.getElementById('ctx-link')?.classList.remove('show');
+  const item = DB.items.find(i => i.id === currentNineGridItemId);
+  if (!item || !urls.length) return;
+  const set = new Set(urls);
+  const before = (item.links || []).length;
+  pushUndoSnapshot(item.id, '删除链接');
+  item.links = (item.links || []).filter(l => !set.has(l.url));
+  const removed = before - item.links.length;
+  if (!removed) return;
+  // 🆕 2026-11-30：删掉的正是封面链接，封面回到图片
+  if (item.coverLinkUrl && set.has(item.coverLinkUrl)) item.coverLinkUrl = '';
+  urls.forEach(u => nineLinkSelectedUrls.delete(u));
+  renderNineGrid(); updateNineGridToolbar();
+  renderDetailPanel(); renderLibraryGrid(); scheduleSave();
+  showToast(removed > 1 ? `✅ 已删除 ${removed} 条链接` : '✅ 已删除链接');
+}
+
+// 🆕 2026-12-01：链接右键菜单——批量打开选中的多条链接（每条一个新标签页）。
+function openGalleryLinksByUrls(urls) {
+  document.getElementById('ctx-link')?.classList.remove('show');
+  urls.forEach(u => openExternalLink(u));
+}
+
+// 🆕 2026-11-30：画廊排序——选一次就是按时间重新排一遍（图片按 addedAt 排，
+// 视频组不动、只换组的位置）。排好后还能在画廊里拖动手动调，手动调的是存的顺序，
+// 下次再选排序才会重新按时间排。默认 video-newest：视频在前、图片最新在前。
+function sortShotsByMode(item) {
+  const mode = DB.settings.nineSort || 'video-newest';
+  const newest = mode.endsWith('-newest');
+  const shots = (item.shots || []).filter(s => s.type !== 'reel');
+  const reels = (item.shots || []).filter(s => s.type === 'reel');
+  shots.sort((a, b) => newest ? (b.addedAt || 0) - (a.addedAt || 0) : (a.addedAt || 0) - (b.addedAt || 0));
+  item.shots = [...shots, ...reels];
+}
+function applyNineSort(item) {
+  // 下拉框里选一次就是明确要按时间重排，之前手动调过的顺序就让位
+  item.customOrder = false;
+  sortShotsByMode(item);
+  renderNineGrid(); renderDetailPanel(); renderLibraryGrid(); scheduleSave();
+}
+
+// 🆕 2026-11-30：新图入库时按当前排序方式放队首还是队尾（最新在前就放最前面）。
+// 一次传多张时整批一起放，保持这批原来的顺序。
+function appendShotsBySort(item, newShots) {
+  if (!newShots.length) return;
+  const mode = DB.settings.nineSort || 'video-newest';
+  item.shots = mode.endsWith('-newest') ? [...newShots, ...(item.shots || [])] : [...(item.shots || []), ...newShots];
+}
+
+// 🆕 2026-11-30：链接卡片的拖拽——只在链接之间换位，拖到图片上什么都不做。
+let linkDragUrl = '';
+function linkDragStart(url, e) {
+  linkDragUrl = url; e.dataTransfer.effectAllowed = 'move';
+  if (e.target && e.target.classList) e.target.classList.add('nine-dragging');
+}
+function linkDragEnd(e) {
+  if (e.target && e.target.classList) e.target.classList.remove('nine-dragging');
+  linkDragUrl = '';
+}
+function linkDrop(url, e) {
+  e.preventDefault();
+  const item = DB.items.find(i => i.id === currentNineGridItemId);
+  if (!item || !linkDragUrl || linkDragUrl === url) { linkDragUrl = ''; return; }
+  const from = (item.links || []).findIndex(l => l.url === linkDragUrl);
+  const to = (item.links || []).findIndex(l => l.url === url);
+  if (from === -1 || to === -1) { linkDragUrl = ''; return; }
+  const [moved] = item.links.splice(from, 1);
+  item.links.splice(to, 0, moved);
+  linkDragUrl = '';
+  renderNineGrid(); renderDetailPanel(); scheduleSave();
+  showToast('✅ 已调整链接顺序');
+}
+
+// 🆕 2026-11-30：视频的封面缩略图也能当素材封面（不限制只能是图片）。
+// item.coverLinkUrl 存的是被设为封面的那条链接地址；删掉那条链接时要清掉。
+function getItemCoverLink(item) {
+  if (!item || !item.coverLinkUrl) return null;
+  return (item.links || []).find(l => l.url === item.coverLinkUrl && l.thumb && /^https?:\/\//i.test(l.thumb)) || null;
+}
+function setLinkCover(url) {
+  document.getElementById('ctx-link')?.classList.remove('show');
+  const item = DB.items.find(i => i.id === currentNineGridItemId);
+  if (!item || !getItemCoverLink({ ...item, coverLinkUrl: url })) return;
+  item.coverLinkUrl = url;
+  renderNineGrid(); renderDetailPanel(); renderLibraryGrid(); scheduleSave();
+  showToast('⭐ 已设为该素材的专属封面');
+}
+function clearLinkCover() {
+  document.getElementById('ctx-link')?.classList.remove('show');
+  const item = DB.items.find(i => i.id === currentNineGridItemId);
+  if (!item) return;
+  item.coverLinkUrl = '';
+  renderNineGrid(); renderDetailPanel(); renderLibraryGrid(); scheduleSave();
+  showToast('✅ 已取消链接封面，封面回到图片');
+}
+
 function toggleNineSelectAll() {
   const items = DB.items;
   const item = items.find(i => i.id === currentNineGridItemId); if (!item) return;
@@ -2729,7 +3167,8 @@ function toggleNineSelectAll() {
   const valids = item.shots.map((s, i) => s.type !== 'reel' ? i : -1).filter(i => i !== -1);
   if (nineGridSelectedIds.size === valids.length) nineGridSelectedIds.clear();
   else valids.forEach(i => nineGridSelectedIds.add(i));
-  
+  // 🆕 2026-11-30：全选只选截图，链接那边的选中清掉（两边互斥）
+  nineLinkSelectedUrls.clear(); updateNineLinkSelectionUI();
   renderNineGrid(); updateNineGridToolbar();
 }
 
@@ -2762,6 +3201,11 @@ document.addEventListener('keydown', e => {
 
 function updateNineGridToolbar() {
   if(document.getElementById('nine-sel-count')) document.getElementById('nine-sel-count').textContent = nineGridSelectedIds.size;
+  // 🆕 2026-11-30：链接框选时显示“复制选中链接”，截图的导出按钮先藏起来（两边互斥，同一时间只会有一边有选中）。
+  const linkCount = nineLinkSelectedUrls.size;
+  if(document.getElementById('nine-link-sel-count')) document.getElementById('nine-link-sel-count').textContent = linkCount;
+  if(document.getElementById('btn-nine-copy-links')) document.getElementById('btn-nine-copy-links').style.display = linkCount > 0 ? '' : 'none';
+  if(document.getElementById('btn-nine-export')) document.getElementById('btn-nine-export').style.display = linkCount > 0 ? 'none' : '';
   const items = DB.items;
   const item = items.find(i => i.id === currentNineGridItemId);
   const valids = item ? item.shots.map((s, i) => s.type !== 'reel' ? i : -1).filter(i => i !== -1) : [];
@@ -2819,6 +3263,8 @@ function nineDrop(idx, e) {
 
   nineDragSrcIdx = null; nineDragIds = [];
   nineGridSelectedIds.clear();
+  // 🆕 2026-11-30：手动拖过顺序的素材，下次打开画廊不再按时间重排
+  item.customOrder = true;
   renderNineGrid(); updateNineGridToolbar(); renderDetailPanel(); scheduleSave();
   showToast('✅ 已调整图片顺序');
 }
@@ -2832,8 +3278,8 @@ function renderNineGrid() {
 
   const visibleShots = (item.shots || []).filter(s => s.type !== 'reel');
   
-  // 无图片时显示空状态提示
-  if (visibleShots.length === 0) {
+  // 无图片、无链接时显示空状态提示（只有链接没有截图时也显示画廊，不弹空状态）
+  if (visibleShots.length === 0 && !(item.links || []).length) {
     container.style.gridTemplateColumns = '1fr';
     container.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 20px;color:var(--txm);gap:14px;">
       <i class="ti ti-photo-off" style="font-size:56px;opacity:0.35;"></i>
@@ -2843,7 +3289,7 @@ function renderNineGrid() {
     return;
   }
 
-  if (nineViewMode === 'mindmap') { container.classList.add('nine-container-mindmap'); renderNineMindmap(item, container); return; }
+  if (nineViewMode === 'mindmap' && visibleShots.length > 0) { container.classList.add('nine-container-mindmap'); renderNineMindmap(item, container); return; }
   container.classList.remove('nine-container-mindmap');
   
   container.style.gridTemplateColumns = `repeat(${DB.settings.nineCols}, 1fr)`;
@@ -2851,7 +3297,33 @@ function renderNineGrid() {
   let styleStr = '';
   if (DB.settings.nineRatio !== 'auto') { try { const p = DB.settings.nineRatio.split('/'); styleStr = `aspect-ratio: ${(parseFloat(p[0]) / parseFloat(p[1])).toFixed(4)};`; } catch(e){} }
   
-  container.innerHTML = (item.shots || []).map((s, idx) => {
+  // 🆕 2026-11-30：链接卡片排在截图后面（粘贴顺序），点一下在新标签页打开链接；
+  // 右键弹出链接菜单（复制／打开／删除）。框选只在同类之间生效：链接卡片用自己的
+  // 选中集合（nineLinkSelectedUrls），截图和链接混在一起框选不成功。
+  // 链接卡片不参与拖动排序：没有 data-nine-idx，拖拽、选中数都按这个属性认截图。
+  // 封面地址只放行 http(s)，再转义一次——封面是从对方网站上抓回来的，不可信。
+  const linkTiles = (item.links || []).map((l) => {
+    const plat = detectPlatform(l.url);
+    const name = linkDisplayName(l);
+    const thumb = (l.thumb && /^https?:\/\//i.test(l.thumb)) ? l.thumb : '';
+    const isSel = nineLinkSelectedUrls.has(l.url);
+    const isCover = item.coverLinkUrl === l.url;
+    return `<div class="nine-item nine-link-item${isSel ? ' nine-selected' : ''}" style="${styleStr}" title="${escapeHtml(l.url)}" data-link-url="${escapeHtml(l.url)}" draggable="true"
+      data-act="__h170" data-evt="click" data-act-args="${JSON.stringify([l.url.startsWith('http') ? l.url : 'https://' + l.url]).replace(/"/g, '&quot;')}"
+      data-act2="__h177" data-evt2="dragstart" data-act-args2="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}"
+      data-act3="__h178" data-evt3="dragend" data-act-args3="[]"
+      data-act4="__h124" data-evt4="dragover" data-act-args4="[]"
+      data-act5="__h179" data-evt5="drop" data-act-args5="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}"
+      data-act6="__h175" data-evt6="contextmenu" data-act-args6="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}">
+      ${thumb ? `<img class="nine-link-thumb-img" src="${escapeHtml(thumb)}" style="width:100%;height:100%;object-fit:cover;pointer-events:none;" alt="">` : ''}
+      <div class="nine-link-ph" style="display:${thumb ? 'none' : 'flex'};"><i class="${plat.icon}"></i></div>
+      <div class="nine-sel-icon"><i class="ti ti-check"></i></div>
+      ${isCover ? `<div class="nine-badge-cover"><i class="ti ti-star"></i> 封面</div>` : ''}
+      <div class="nine-link-chip"><i class="${plat.icon}"></i><span>${escapeHtml(plat.key)} · ${escapeHtml(name)}</span></div>
+    </div>`;
+  }).join('');
+
+  const shotTiles = (item.shots || []).map((s, idx) => {
     if (s.type === 'reel') return ''; // 九宫格矩阵中绝不显示纯视频卡片
     const isSel = nineGridSelectedIds.has(idx);
     
@@ -2868,6 +3340,17 @@ function renderNineGrid() {
       ${s.pinned ? `<div class="nine-badge-cover"><i class="ti ti-star"></i> 首选核心门面</div>` : ''}
     </div>`;
   }).join('');
+  // 🆕 2026-11-30：画廊排序——视频在前就链接组排在前面，图片在前就截图组排在前面。
+  const nineSortMode = DB.settings.nineSort || 'video-newest';
+  container.innerHTML = nineSortMode.startsWith('video') ? linkTiles + shotTiles : shotTiles + linkTiles;
+  // 封面图加载失败（对方删图／防盗链）时换成平台图标占位，不留破图。
+  container.querySelectorAll('.nine-link-thumb-img').forEach(img => {
+    img.addEventListener('error', () => {
+      img.style.display = 'none';
+      const ph = img.parentElement && img.parentElement.querySelector('.nine-link-ph');
+      if (ph) ph.style.display = 'flex';
+    });
+  });
 }
 
 // 思维导图展示模式：中间为封面图，左右两侧按日期分组展示上传批次
@@ -3001,6 +3484,45 @@ async function handleNineCtx(action) {
       if (failedSeqs.length) msg += `（其中第 ${failedSeqs.join('、')} 张读取失败，未能复制）`;
       showToast(msg, failedSeqs.length ? 'warning' : 'success');
     } catch(e) { showToast('浏览器安全限制导致复制失败，可以尝试右键另存图片', 'error'); }
+  }
+}
+
+// 🆕 v1.3：主页卡片右键"打包导出整个素材"——把该素材下所有非动图切面打包成 zip 下载到本地
+// （2026-11-28 恢复：11 月 26 日删分享代码时被连带删掉了，菜单还在、函数没了，点它只在控制台报错、界面上一点动静没有）
+async function exportWholeItem(item) {
+  if (!item) return;
+  const shots = (item.shots || []).filter(s => s.type !== 'reel');
+  if (!shots.length) { showToast('该素材暂无图片可导出', 'warning'); return; }
+
+  showToast(`📦 正在打包 ${shots.length} 张图片，请稍候...`, 'success');
+  try {
+    const zip = new JSZip();
+    let fileCount = 0;
+    for (const s of shots) {
+      const url = await ensureOriginalBlob(item, s) || window.blobCache[s.id] || s.dataUrl; // 🆕 v1.5：导出必须用原图
+      if (!url) continue;
+      let blob;
+      if (url.startsWith('blob:')) {
+        const resp = await fetch(url); blob = await resp.blob();
+      } else if (url.startsWith('data:')) {
+        const arr = url.split(','); const mime = arr[0].match(/:(.*?);/)[1];
+        const bStr = atob(arr[1]); const n = bStr.length;
+        const u8 = new Uint8Array(n); for (let k = 0; k < n; k++) u8[k] = bStr.charCodeAt(k);
+        blob = new Blob([u8], { type: mime });
+      } else continue;
+      zip.file(`${sanitizeName(item.title)}_${fileCount + 1}.${s.ext || 'jpg'}`, blob);
+      fileCount++;
+    }
+    if (!fileCount) { showToast('未能读取到任何有效图片数据', 'error'); return; }
+    const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(content);
+    a.download = `${sanitizeName(item.title)}-${dateStr8(Date.now())}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast(`✅ 已导出 ${fileCount} 张图片`, 'success');
+  } catch (e) {
+    showToast('打包失败：' + e.message, 'error');
   }
 }
 
@@ -3546,6 +4068,119 @@ function exportCSV() {
   downloadText('\uFEFF' + [head, ...rows].map(r => r.join(',')).join('\n'), `素材汇总报表_${Date.now()}.csv`, 'text/csv;charset=utf-8');
   if(document.getElementById('export-modal')) document.getElementById('export-modal').classList.remove('show'); showToast('✅ CSV 报表已生成');
 }
+
+// 🆕 v1.6.0：完整备份——把整个存放目录打成一个压缩包（卡片、分类、网址、设置、图片全都在里面）。
+// 注意：以前的「备份全量 JSON」只导记录不含图片，不算完整备份；要整库搬走请用这个。
+async function exportFullBackup() {
+  if (!dirHandle) { showToast('请先连接本地文件夹', 'error'); return; }
+  const modal = document.getElementById('export-modal');
+  if (modal) modal.classList.remove('show');
+  showToast('📦 正在打包整个文件夹，请稍候…', 'success');
+  try {
+    const zip = new JSZip();
+    let fileCount = 0;
+    async function walk(handle, prefix) {
+      for await (const entry of handle.values()) {
+        const path = prefix ? prefix + '/' + entry.name : entry.name;
+        if (entry.kind === 'directory') {
+          await walk(entry, path);
+        } else {
+          zip.file(path, await entry.getFile());
+          fileCount++;
+        }
+      }
+    }
+    await walk(dirHandle, '');
+    if (!fileCount) { showToast('文件夹是空的，没有可备份的内容', 'warning'); return; }
+    const content = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(content);
+    a.download = `素材参考库完整备份_${dateStr8(Date.now())}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    showToast(`✅ 完整备份已导出，共 ${fileCount} 个文件`);
+  } catch (err) {
+    console.error(err);
+    showToast('❌ 打包失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+  }
+}
+
+function triggerImportFullBackup() {
+  const inp = document.getElementById('import-zip-input');
+  if (inp) { inp.value = ''; inp.click(); }
+}
+
+// 🆕 v1.6.0：完整恢复——先选备份包，再选一个存放文件夹，整个库导入到指定文件夹里。
+async function handleImportFullBackup(e) {
+  const file = e.target.files[0];
+  if (e.target) e.target.value = '';
+  if (!file) return;
+  let zip;
+  try {
+    zip = await JSZip.loadAsync(file);
+  } catch (err) {
+    showToast('❌ 这个文件不是有效的压缩包', 'error');
+    return;
+  }
+  // 找到 database.json：允许包里多一层文件夹（比如直接把文件夹打了包）
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir);
+  let rootPrefix = '';
+  if (!names.includes('database.json')) {
+    const nested = names.filter(n => /^[^/]+\/database\.json$/.test(n));
+    if (nested.length === 1) rootPrefix = nested[0].slice(0, -'database.json'.length);
+    else { showToast('❌ 这个压缩包里没有 database.json，不是完整备份', 'error'); return; }
+  }
+  if (!('showDirectoryPicker' in window)) { showToast('当前浏览器内核过旧，不支持直接读写本地硬盘，请使用电脑端的 Chrome 或 Edge 浏览器', 'error'); return; }
+  let destHandle;
+  try {
+    destHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+  } catch (err) { return; } // 用户取消了选择，什么都不做
+  let hasExisting = false;
+  try { const f = await destHandle.getFileHandle('database.json', { create: false }); hasExisting = !!f; } catch (err) {}
+  const doImport = async () => {
+    try {
+      showToast('📥 正在导入到选中的文件夹，请稍候…', 'success');
+      let count = 0;
+      for (const name of names) {
+        const rel = rootPrefix ? name.slice(rootPrefix.length) : name;
+        if (!rel || rel.startsWith('/') || rel.split('/').includes('..')) continue;
+        const parts = rel.split('/');
+        const fileName = parts.pop();
+        const dir = await getDirHandleByPath(destHandle, parts.join('/'), true);
+        if (!dir) continue;
+        const fh = await dir.getFileHandle(fileName, { create: true });
+        const w = await fh.createWritable();
+        await w.write(await zip.files[name].async('blob'));
+        await w.close();
+        count++;
+      }
+      // 切到新文件夹：先把内存里旧库和图片缓存清掉，再按新文件夹重新加载
+      DB = { items: [], categories: [], accounts: [], trash: [], recent: [], settings: { blockMainland: true, thumbSize: 180, nineCols: '4', nineRatio: '1/1', theme: 'auto' }, version: '1.3' };
+      WS = { scripts: [], tasks: [], notes: [], intakes: [], weekly: {}, order: ['scripts', 'tasks', 'notes', 'intakes', 'weekly'], collapsed: {} };
+      for (const cache of [window.blobCache, window.stripBlobCache, window.origBlobCache]) {
+        if (!cache) continue;
+        for (const k of Object.keys(cache)) { try { URL.revokeObjectURL(cache[k]); } catch (err) {} delete cache[k]; }
+      }
+      selectedId = null; currentView = 'lib'; currentFilter = { type: 'all' };
+      dirHandle = destHandle;
+      await FsStore.set('root_dir', dirHandle);
+      const importModal = document.getElementById('import-modal');
+      if (importModal) importModal.classList.remove('show');
+      await setupWorkspace();
+      renderLibrary();
+      renderDetailPanel();
+      showToast(`✅ 完整备份已导入到「${dirHandle.name}」，共 ${count} 个文件`);
+    } catch (err) {
+      console.error(err);
+      showToast('❌ 导入失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+    }
+  };
+  if (hasExisting) {
+    openGenericConfirm({ title: '导入确认', body: '这个文件夹里已经有一个素材库，导入会用备份包里的内容覆盖它，继续吗？', confirmLabel: '确定导入', danger: true, onConfirm: doImport });
+  } else {
+    await doImport();
+  }
+}
 function downloadText(txt, fn, type) {
   const b = new Blob([txt], { type }); const u = URL.createObjectURL(b);
   const a = document.createElement('a'); a.href = u; a.download = fn; a.click();
@@ -3626,6 +4261,7 @@ document.addEventListener('keydown', e => {
 let _updateCheckCache = { at: 0, data: null };
 let _updateBackoffUntil = 0;
 let _lastManualUpdateCheckAt = 0;
+let _updateCheckInflight = false; // 🆕 2026-12-01：正在查更新时再点不再另起请求（见 checkForUpdate）
 let _pendingUpdateVersion = '';
 const UPDATE_CHECK_CACHE_MS = 6 * 60 * 60 * 1000;
 const UPDATE_MANUAL_MIN_INTERVAL_MS = 10 * 1000;
@@ -3673,6 +4309,11 @@ async function checkForUpdate(isManual = false) {
     _maybeShowUpdate(_updateCheckCache.data, false);
     return;
   }
+  // 静默检查也不另起一个请求：手动正在查时，静默那次直接让路，等手动那次的结果。
+  if (!isManual && _updateCheckInflight) return;
+  // 正在查时再点，先报“正在检查更新”——这句判断要放在“操作频繁”前面，
+  // 不然查着查着再点只会报操作频繁，用户还是不知道到底在不在查。
+  if (isManual && _updateCheckInflight) { showToast('正在检查更新，请稍等…', 'warning'); return; }
   if (isManual) {
     if (now - _lastManualUpdateCheckAt < UPDATE_MANUAL_MIN_INTERVAL_MS) { showToast('操作频繁，请稍后再试', 'warning'); return; }
     _lastManualUpdateCheckAt = now;
@@ -3682,11 +4323,40 @@ async function checkForUpdate(isManual = false) {
     return;
   }
 
+  // 🆕 2026-12-01：真机上“检查更新”点了没反应、页面看着像卡死——旧代码只靠
+  // AbortController 断开请求：请求一旦挂死不回包，按钮没有任何状态、也没有任何
+  // 兜底提示，用户只能干等，反复点也只是重新挂死。现在加三重保险：
+  // ① 正在查时再点直接提示“正在检查更新”，不再另起一个请求（判断在函数开头）；
+  // ② 按钮点下就变灰写“检查中…”，查完一定恢复；
+  // ③ 10 秒竞速超时（就算请求不认 abort 信号，竞速分支到时也一定返回），
+  // 超时一定报一句，不会悄悄没下文。
+  const _updBtn = document.getElementById('btn-check-update');
+  _updateCheckInflight = true;
+  if (isManual && _updBtn) { _updBtn.disabled = true; _updBtn.textContent = '检查中…'; }
+
   try {
-    // 只取最新正式版（此前拉全部 releases 列表，含测试版）。
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-      headers: { 'Accept': 'application/vnd.github.v3+json' }
-    });
+    // 🆕 2026-12-01：真机上点“检查更新”没反应——之前是裸 fetch 没超时，网络一卡就永远等不到回应，
+    // 按钮看着像卡死了。10 秒没回应就主动断掉、给一句话，10 秒后能再点。
+    if (isManual) showToast('🔍 正在检查更新…', 'success');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    let _updTimeoutTimer = null;
+    const _updTimeoutP = new Promise((_, reject) => { _updTimeoutTimer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} reject(new DOMException('The operation was aborted.', 'AbortError')); }, 10000); });
+    let res;
+    try {
+      // 只取最新正式版（此前拉全部 releases 列表，含测试版）。
+      // 竞速超时：请求本身不认 abort 信号也照样 10 秒返回，不会无限挂死。
+      res = await Promise.race([
+        fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+          headers: { 'Accept': 'application/vnd.github.v3+json' },
+          signal: ctrl.signal
+        }),
+        _updTimeoutP
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (_updTimeoutTimer) clearTimeout(_updTimeoutTimer);
+    }
     if (res.status === 404) {
       if (isManual) showToast('✅ 暂无发布版本，当前已是最新', 'success');
       return;
@@ -3724,7 +4394,12 @@ async function checkForUpdate(isManual = false) {
     _updateCheckCache = { at: Date.now(), data };
     _maybeShowUpdate(data, isManual);
   } catch (e) {
-    if (isManual) showToast('❌ 检测失败：' + (e.message || '网络错误'), 'error');
+    // 🆕 2026-12-01：超时单独报一句，别跟别的网络错混在一起
+    if (isManual) showToast(e && e.name === 'AbortError' ? '❌ 检测超时（10 秒没回应），请检查网络后重试' : '❌ 检测失败：' + (e.message || '网络错误'), 'error');
+  } finally {
+    // 不管成功、失败还是超时，按钮和“正在查”标记一定恢复，下次点一定有反应。
+    _updateCheckInflight = false;
+    if (isManual && _updBtn) { _updBtn.disabled = false; _updBtn.textContent = '检查更新'; }
   }
 }
 

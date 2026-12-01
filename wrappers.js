@@ -39,8 +39,8 @@ function __h40(event, ) { closeNineGridModal() }
 function __h41(event, ) { toggleNineSelectAll() }
 function __h42(event, ) { exportNineGridSelected() }
 function __h43(event, ) { toggleNineViewMode() }
-function __h44(event, ) { updateSetting('nineCols', this.value); renderNineGrid(); }
-function __h45(event, ) { updateSetting('nineRatio', this.value); renderNineGrid(); }
+function __h44(event, ) { updateSetting('nineCols', this.value); syncNineLayoutControls(); renderNineGrid(); }
+function __h45(event, ) { updateSetting('nineRatio', this.value); syncNineLayoutControls(); renderNineGrid(); }
 function __h50(event, ) { closeLightbox() }
 function __h51(event, ) { navGallery(-1,event) }
 function __h52(event, ) { event.stopPropagation() }
@@ -155,6 +155,24 @@ function __h160(event, ) { enableMemorySaverFromSuggest() } // 🆕 v1.6.0：加
 function __h161(event, ) { enableThumbsFromMemorySuggest() } // 🆕 v1.6.0：加载吃力提醒——打开缩略图
 function __h162(event, ) { dismissMemorySuggest() } // 🆕 v1.6.0：加载吃力提醒——不再提醒
 function __h163(event, ) { remindMemorySuggestLater() } // 🆕 v1.6.0：加载吃力提醒——叉叉，只关这次
+function __h164(event, ) { exportFullBackup() } // 🆕 v1.6.0：完整备份——整个文件夹打包
+function __h165(event, ) { triggerImportFullBackup() } // 🆕 v1.6.0：完整恢复——选备份包
+function __h166(event, ) { handleImportFullBackup(event) } // 🆕 v1.6.0：完整恢复——选存放文件夹并导入
+function __h167(event, ) { onMergeCategoryChange() } // 🆕 v1.6.0：合并选分类——下拉框切换时显隐新分类输入框
+function __h168(event, ) { updateSetting('nineCols', this.value); syncNineLayoutControls(); renderNineGrid(); } // 🆕 2026-11-30：设置 → 外观主题里的画廊排版列数
+function __h169(event, ) { updateSetting('nineRatio', this.value); syncNineLayoutControls(); renderNineGrid(); } // 🆕 2026-11-30：设置 → 外观主题里的画廊裁切比例
+function __h170(event, url) { openExternalLink(url); } // 🆕 2026-11-30：画廊里点链接卡片，在新标签页打开链接
+function __h171(event, ) { copySelectedLinks(); } // 🆕 2026-11-30：画廊工具栏——批量复制选中的链接卡片（一行一个）
+function __h172(event, ) { const t = getLinkCtxTargets(); if (t.length > 1) copySelectedLinks(); else if (t.length === 1) copyLinkByUrl(t[0]); } // 🆕 2026-12-01：链接右键菜单——复制（多选时批量复制选中的多条）
+function __h173(event, ) { openGalleryLinksByUrls(getLinkCtxTargets()); } // 🆕 2026-12-01：链接右键菜单——在新标签页打开（多选时每条一个新标签页）
+function __h174(event, ) { removeGalleryLinksByUrls(getLinkCtxTargets()); } // 🆕 2026-12-01：链接右键菜单——删除（多选时批量删除选中的多条）
+function __h175(event, url) { linkCtxUrl = url; showContextMenu(event, 'ctx-link'); } // 🆕 2026-11-30：画廊里右键链接卡片，弹出链接菜单
+function __h176(event, ) { DB.settings.nineSort = this.value; const it = DB.items.find(i => i.id === currentNineGridItemId); if (it) applyNineSort(it); } // 🆕 2026-11-30：画廊排序下拉框——选一次按时间重新排一遍
+function __h177(event, url) { linkDragStart(url, event); } // 🆕 2026-11-30：链接卡片开始拖动（只在链接之间换位）
+function __h178(event, ) { linkDragEnd(event); } // 🆕 2026-11-30：链接卡片拖动结束
+function __h179(event, url) { linkDrop(url, event); } // 🆕 2026-11-30：链接卡片放到另一条链接上，换位
+function __h180(event, ) { setLinkCover(linkCtxUrl); } // 🆕 2026-11-30：链接右键菜单——用这条链接的封面图当素材封面
+function __h181(event, ) { clearLinkCover(); } // 🆕 2026-11-30：链接右键菜单——取消链接封面，封面回到图片
 
 window.__Handlers = {
   __h2: __h2,
@@ -305,6 +323,24 @@ window.__Handlers = {
   __h161: __h161,
   __h162: __h162,
   __h163: __h163,
+  __h164: __h164,
+  __h165: __h165,
+  __h166: __h166,
+  __h167: __h167,
+  __h168: __h168,
+  __h169: __h169,
+  __h170: __h170,
+  __h171: __h171,
+  __h172: __h172,
+  __h173: __h173,
+  __h174: __h174,
+  __h175: __h175,
+  __h176: __h176,
+  __h177: __h177,
+  __h178: __h178,
+  __h179: __h179,
+  __h180: __h180,
+  __h181: __h181,
 
   h_exportWholeItem: function (event) { const it = DB.items.find(i => i.id === ctxCardId); if (it) exportWholeItem(it); }, // 🆕 v1.3：主页卡片右键"打包导出整个素材"
   h_searchInput: function (event) { if (typeof scheduleLibrarySearchRender === 'function') scheduleLibrarySearchRender(); if (typeof updateSearchClearBtn === 'function') updateSearchClearBtn(); }, // 🆕 v1.5-fix：搜索防抖 180ms，不再每按一键就全量重渲染（见 A-05）

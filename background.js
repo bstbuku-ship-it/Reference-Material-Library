@@ -14,3 +14,23 @@ chrome.action.onClicked.addListener(async () => {
     await chrome.tabs.create({ url });
   }
 });
+
+// 🆕 2026-11-30：链接封面缩略图——前台把粘贴的链接发过来，后台抓页面、提 og:image 这类公开封面再回过去。
+// 抓页面要跨域读网页源码，靠 manifest 的 host_permissions（*://*/*，任意新闻站都要用它）。
+// 同一个链接同时只抓一次（_linkThumbInflight）；抓到的封面存在链接记录里，不重复抓。
+// 🆕 2026-12-01：同一趟还把作者名带回来（LinkThumb.fetchLinkThumb 返回的 author），
+// 前台存在链接记录里（authorName），详情和画廊的名字都靠它；读不到就返回 null，不编假名字。
+importScripts('link-thumb.js');
+const _linkThumbInflight = new Map();
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'fetch-link-thumb' || !msg.url) return false;
+  const url = String(msg.url);
+  if (_linkThumbInflight.has(url)) {
+    _linkThumbInflight.get(url).then(sendResponse);
+    return true;
+  }
+  const p = LinkThumb.fetchLinkThumb(url).catch(() => ({ ok: false, reason: 'fetch-failed' }));
+  _linkThumbInflight.set(url, p);
+  p.then((r) => { _linkThumbInflight.delete(url); sendResponse(r); });
+  return true; // 异步回包
+});

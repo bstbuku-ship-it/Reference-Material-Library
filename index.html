@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>素材参考库 v1.6.0</title>
+<title>素材参考库 v1.7.0</title>
 <link rel="icon" type="image/png" href="icons/icon-32.png">
 <link rel="stylesheet" href="lib/tabler-icons.min.css">
 <style>
@@ -294,7 +294,9 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 /* 外部链接管理区域 */
 .link-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: .5px dashed var(--bd); }
 .link-row:last-child { border-bottom: none; }
-.link-avatar { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 16px; border: 1px solid var(--bd); background: var(--s2); }
+.link-avatar { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 16px; border: 1px solid var(--bd); background: var(--s2); position: relative; overflow: hidden; }
+/* 🆕 2026-11-30：链接头像里的封面图，盖在平台图标上面；加载失败就藏起来、露出图标 */
+.link-avatar-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .link-info { flex: 1; min-width: 0; }
 .link-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
 .link-tag-vid { font-size: 9px; background: var(--bgac); color: var(--txac); padding: 2px 4px; border-radius: 3px; font-weight: normal; }
@@ -376,6 +378,10 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 
 /* 封面角标 */
 .nine-badge-cover { position: absolute; top: 10px; left: 10px; background: var(--am); color: #fff; font-size: 10px; padding: 3px 8px; border-radius: 4px; z-index: 2; font-weight: 600; pointer-events: none; box-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+/* 🆕 2026-11-30：画廊里的链接卡片——封面拿不到或加载失败时显示平台图标占位；底部小条写平台和链接名 */
+.nine-link-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--s3); font-size: 32px; color: var(--txm); }
+.nine-link-chip { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.55); border-radius: 6px; padding: 3px 6px; pointer-events: none; z-index: 2; }
+.nine-link-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nine-item[draggable="true"] { cursor: grab; }
 .nine-item.nine-dragging { opacity: 0.35; }
 
@@ -563,7 +569,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
     <div id="logo">
       <img src="icons/icon-48.png" id="logo-icon" alt="logo">
       <span id="logo-name">素材参考库</span>
-      <span id="logo-ver" title="点击手动检测更新" data-act="__h3" data-evt="click" data-act-args="[]" style="cursor:pointer;">v 1.6.0</span>
+      <span id="logo-ver" title="点击手动检测更新" data-act="__h3" data-evt="click" data-act-args="[]" style="cursor:pointer;"></span>
     </div>
     <div id="search-wrap">
       <i class="ti ti-search"></i>
@@ -782,7 +788,8 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
       <!-- 工具栏第二行 -->
       <div style="width:100%; display:flex; align-items:center; gap:8px; flex-wrap:wrap; border-top:0.5px solid var(--bd); padding-top:8px; margin-top:2px;">
         <button class="btn" style="height:28px; font-weight:600; color:var(--tx2);" id="btn-nine-select-all" data-act="__h41" data-evt="click" data-act-args="[]"><i class="ti ti-checks"></i> 全选</button>
-        <button class="btn primary" style="height:28px;" data-act="__h42" data-evt="click" data-act-args="[]"><i class="ti ti-download"></i> 导出选中项 (<span id="nine-sel-count">0</span>)</button>
+        <button class="btn primary" style="height:28px;" id="btn-nine-export" data-act="__h42" data-evt="click" data-act-args="[]"><i class="ti ti-download"></i> 导出选中项 (<span id="nine-sel-count">0</span>)</button>
+        <button class="btn primary" style="height:28px; display:none;" id="btn-nine-copy-links" data-act="__h171" data-evt="click" data-act-args="[]"><i class="ti ti-copy"></i> 复制选中链接 (<span id="nine-link-sel-count">0</span>)</button>
         <button class="btn" style="height:28px;" id="btn-nine-view-mode" data-act="__h43" data-evt="click" data-act-args="[]" title="切换为思维导图展示风格"><i class="ti ti-sitemap"></i> 思维导图</button>
         <span style="border-left:1px solid var(--bd); height:20px; margin:0 4px;"></span>
         <div style="display:flex; align-items:center; gap:5px;" id="nine-col-wrap">
@@ -799,6 +806,15 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
             <option value="1/1">1:1 正方</option><option value="3/4">3:4 竖图</option>
             <option value="4/3">4:3 横图</option>
             <option value="auto">自适应尺寸</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:5px;" id="nine-sort-wrap">
+          <span style="font-size:11px; color:var(--txm); white-space:nowrap;">排序:</span>
+          <select class="form-select form-select-sm" id="nine-sort-quick" data-act="__h176" data-evt="change" data-act-args="[]" style="width:210px; height:28px;">
+            <option value="video-newest">视频在前 · 图片最新在前</option>
+            <option value="video-oldest">视频在前 · 图片最旧在前</option>
+            <option value="image-newest">图片在前 · 视频在后（最新在前）</option>
+            <option value="image-oldest">图片在前 · 视频在后（最旧在前）</option>
           </select>
         </div>
         <span style="font-size:10px; color:var(--txm); margin-left:auto;">支持 Ctrl+A 全选 / Shift 连选</span>
@@ -867,7 +883,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 <div class="modal-overlay" id="merge-modal">
   <div class="modal" style="max-width:340px;">
     <div class="modal-header"><span class="modal-title">合并素材</span><div class="modal-close" data-act="__h148" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div></div>
-    <div class="modal-body"><div class="form-group"><label class="form-label" id="merge-tip">将选中的多项合并为一项</label><input type="text" class="form-input" id="f-merge-name" placeholder="输入合并后的文件夹名称" data-act="__h149" data-evt="keydown" data-act-args="[]"></div><div class="form-group" style="margin-top:12px;"><label class="form-label">请输入「合并」两个字以确认继续</label><input type="text" class="form-input" id="f-merge-confirm" placeholder="合并" data-act="__h149" data-evt="keydown" data-act-args="[]"></div></div>
+    <div class="modal-body"><div class="form-group"><label class="form-label" id="merge-tip">将选中的多项合并为一项</label><input type="text" class="form-input" id="f-merge-name" placeholder="输入合并后的文件夹名称" data-act="__h149" data-evt="keydown" data-act-args="[]"></div><div class="form-group" id="merge-cat-row" style="margin-top:12px;display:none;"><label class="form-label">合并到哪个分类</label><select class="form-select" id="f-merge-category" style="width:100%;" data-act="__h167" data-evt="change" data-act-args="[]"></select><input type="text" class="form-input" id="f-merge-category-new" placeholder="输入新分类的名称" style="margin-top:8px;display:none;"></div><div class="form-group" style="margin-top:12px;"><label class="form-label">请输入「确认合并」四个字以确认继续</label><input type="text" class="form-input" id="f-merge-confirm" placeholder="确认合并" data-act="__h149" data-evt="keydown" data-act-args="[]"></div></div>
     <div class="modal-footer"><button class="btn" data-act="__h148" data-evt="click" data-act-args="[]">取消</button><button class="btn primary" data-act="__h147" data-evt="click" data-act-args="[]">确认合并</button></div>
   </div>
 </div>
@@ -898,6 +914,26 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
                 <div class="set-seg-btn" data-act="__h151" data-evt="click" data-act-args="[]" data-mode="dark">深色</div>
                 <div class="set-seg-btn" data-act="__h151" data-evt="click" data-act-args="[]" data-mode="auto">跟随系统</div>
               </div>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-label">画廊排版列数</div><div class="set-desc">画廊里每行放几张图，2 到 10 列，和画廊工具栏里改的是同一个。</div></div>
+            <div class="set-control">
+              <select class="form-select" id="set-nine-cols" style="width:110px;" data-act="__h168" data-evt="change" data-act-args="[]">
+                <option value="2">2 列</option><option value="3">3 列</option><option value="4">4 列</option>
+                <option value="5">5 列</option><option value="6">6 列</option><option value="8">8 列</option>
+                <option value="9">9 列</option><option value="10">10 列</option>
+              </select>
+            </div>
+          </div>
+          <div class="set-row">
+            <div><div class="set-label">画廊裁切比例</div><div class="set-desc">画廊里小图的裁切形状，1:1 正方、3:4 竖图、4:3 横图，或者自适应尺寸。</div></div>
+            <div class="set-control">
+              <select class="form-select" id="set-nine-ratio" style="width:150px;" data-act="__h169" data-evt="change" data-act-args="[]">
+                <option value="1/1">1:1 正方</option><option value="3/4">3:4 竖图</option>
+                <option value="4/3">4:3 横图</option>
+                <option value="auto">自适应尺寸</option>
+              </select>
             </div>
           </div>
         </div>
@@ -985,7 +1021,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
         <div class="set-panel" id="set-panel-about">
           <div class="set-row">
             <div><div class="set-label">素材参考库</div><div class="set-desc">本地优先的素材参考资料库。</div></div>
-            <div class="set-control"><span id="set-about-ver">v1.6.0</span></div>
+            <div class="set-control"><span id="set-about-ver"></span></div>
           </div>
           <div class="set-row">
             <div><div class="set-label">更新日志</div><div class="set-desc">看看每个版本改了什么。</div></div>
@@ -993,7 +1029,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
           </div>
           <div class="set-row">
             <div><div class="set-label">检查更新</div><div class="set-desc">看看有没有新版本。</div></div>
-            <div class="set-control"><button class="btn" style="height:28px;" data-act="__h152" data-evt="click" data-act-args="[]">检查更新</button></div>
+            <div class="set-control"><button class="btn" id="btn-check-update" style="height:28px;" data-act="__h152" data-evt="click" data-act-args="[]">检查更新</button></div>
           </div>
         </div>
       </div>
@@ -1078,11 +1114,18 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
   <div class="modal" style="width:420px;">
     <div class="modal-header"><span class="modal-title">数据提取与导出备份</span><div class="modal-close" data-act="__h72" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div></div>
     <div class="modal-body">
+      <div class="ctx-item" style="padding:16px;border:1px solid var(--bd);margin-bottom:12px;border-radius:var(--radius-sm);align-items:flex-start;" data-act="__h164" data-evt="click" data-act-args="[]">
+        <i class="ti ti-download" style="font-size:32px;color:var(--ac);margin-top:2px;"></i>
+        <div>
+          <div style="font-size:14px;font-weight:600;margin-bottom:6px">完整备份（整个文件夹打包）</div>
+          <div style="font-size:11px;color:var(--txm);line-height:1.5;">把存放目录整个打成一个压缩包：卡片、分类、网址、设置、图片全都在里面，换电脑、重装直接用。推荐用这个备份。</div>
+        </div>
+      </div>
       <div class="ctx-item" style="padding:16px;border:1px solid var(--bd);margin-bottom:12px;border-radius:var(--radius-sm);align-items:flex-start;" data-act="__h73" data-evt="click" data-act-args="[]">
         <i class="ti ti-file-code" style="font-size:32px;color:var(--ac);margin-top:2px;"></i>
         <div>
           <div style="font-size:14px;font-weight:600;margin-bottom:6px">备份全量 JSON 元数据</div>
-          <div style="font-size:11px;color:var(--txm);line-height:1.5;">包含完整的卡片、分类、网址和设置结构。用于异地恢复使用。</div>
+          <div style="font-size:11px;color:var(--txm);line-height:1.5;">包含完整的卡片、分类、网址和设置结构（不含图片本身）。只备了一部分，要整库搬走请用上面的完整备份。</div>
         </div>
       </div>
       <div class="ctx-item" style="padding:16px;border:1px solid var(--bd);margin-bottom:12px;border-radius:var(--radius-sm);align-items:flex-start;" data-act="__h74" data-evt="click" data-act-args="[]">
@@ -1126,6 +1169,13 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
           <div style="font-size:11px;color:var(--txm);line-height:1.5;">恢复之前导出的 workspace.json，话术库与计划清单将被合并恢复。</div>
         </div>
       </div>
+      <div class="ctx-item" style="padding:16px;border:1px solid var(--bd);margin-bottom:12px;border-radius:var(--radius-sm);align-items:flex-start;cursor:pointer;" data-act="__h165" data-evt="click" data-act-args="[]">
+        <i class="ti ti-upload" style="font-size:32px;color:var(--ac);margin-top:2px;flex-shrink:0;"></i>
+        <div>
+          <div style="font-size:14px;font-weight:600;margin-bottom:6px">完整恢复（从备份包导入）</div>
+          <div style="font-size:11px;color:var(--txm);line-height:1.5;">选之前导出的完整备份压缩包，再选一个存放文件夹，整个库导入到指定文件夹里。</div>
+        </div>
+      </div>
       <div style="padding:12px;border:1px dashed var(--bd);border-radius:var(--radius-sm);font-size:11px;color:var(--txm);line-height:1.7;background:var(--s0);">
         💡 <strong>温馨提示：</strong>导入前建议先执行一次「数据导出 → 备份全量 JSON」做留底，防止意外数据丢失。批量导入时系统会自动跳过已存在 ID 的记录，安全无副作用。
       </div>
@@ -1133,6 +1183,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
   </div>
 </div>
 <input type="file" id="import-json-input" accept=".json" style="display:none" data-act="__h79" data-evt="change" data-act-args="[]">
+<input type="file" id="import-zip-input" accept=".zip" style="display:none" data-act="__h166" data-evt="change" data-act-args="[]">
 <input type="file" id="import-ws-json-input" accept=".json" style="display:none" data-act="__h80" data-evt="change" data-act-args="[]">
 
 
@@ -1169,7 +1220,17 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
   <div class="ctx-divider"></div>
   <div class="ctx-item" data-act="__h95" data-evt="click" data-act-args="[]" id="ctx-nine-pin-item"><i class="ti ti-star"></i> 设为该素材封面</div>
   <div class="ctx-divider"></div>
-  <div class="ctx-item danger" data-act="__h97" data-evt="click" data-act-args="[]"><i class="ti ti-trash"></i> 把这张图扔进回收站</div>
+  <div class="ctx-item danger" data-act="__h97" data-evt="click" data-act-args="[]" id="ctx-nine-trash-item"><i class="ti ti-trash"></i> 把这张图扔进回收站</div>
+</div>
+
+<!-- 🆕 2026-11-30：画廊里链接卡片的右键菜单——复制／打开／删除这条链接 -->
+<div class="ctx-menu" id="ctx-link">
+  <div class="ctx-item" id="ctx-link-copy-item" data-act="__h172" data-evt="click" data-act-args="[]"><i class="ti ti-copy"></i> 复制链接</div>
+  <div class="ctx-item" id="ctx-link-open-item" data-act="__h173" data-evt="click" data-act-args="[]"><i class="ti ti-external-link"></i> 在新标签页打开</div>
+  <div class="ctx-item" id="ctx-link-pin-item" data-act="__h180" data-evt="click" data-act-args="[]"><i class="ti ti-star"></i> 设为该素材封面</div>
+  <div class="ctx-item" id="ctx-link-unpin-item" data-act="__h181" data-evt="click" data-act-args="[]" style="display:none;"><i class="ti ti-star-off"></i> 取消封面</div>
+  <div class="ctx-divider"></div>
+  <div class="ctx-item danger" id="ctx-link-del-item" data-act="__h174" data-evt="click" data-act-args="[]"><i class="ti ti-trash"></i> 删除这条链接</div>
 </div>
 
 
@@ -1187,7 +1248,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
       <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin-bottom:22px;padding:16px;background:var(--s0);border-radius:var(--radius-sm);border:0.5px solid var(--bd);">
         <div style="text-align:center;">
           <div style="font-size:10px;color:var(--txm);letter-spacing:.05em;text-transform:uppercase;margin-bottom:6px;">当前版本</div>
-          <div style="font-size:22px;font-weight:700;color:var(--tx2);font-variant-numeric:tabular-nums;" id="update-cur-ver">1.6.0</div>
+          <div style="font-size:22px;font-weight:700;color:var(--tx2);font-variant-numeric:tabular-nums;" id="update-cur-ver"></div>
         </div>
         <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">
           <i class="ti ti-arrow-narrow-right" style="font-size:22px;color:var(--txm)"></i>
@@ -1230,6 +1291,31 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
       <div class="modal-close" data-act="__h159" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div>
     </div>
     <div class="modal-body" style="padding:20px 24px;">
+      <div style="margin-bottom:18px;">
+        <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.7.0（2026-11-30）</div>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>完整备份：设置 → 数据与备份里能把整个存放目录打成一个压缩包，卡片、图片、设置全都在里面；恢复时选备份包、再选一个存放文件夹，导入到指定文件夹。</li>
+          <li>合并选分类：要合并的几项不在同一个分类、或都没分类时，可以选一个分类放合并后的素材，也能新建一个分类；都在同一个分类时不弹，直接沿用。</li>
+          <li>回收站也支持空白处拖框选了，和主界面、画廊一样。</li>
+          <li>链接缩略图：画廊里粘贴的链接会显示封面缩略图，点一下在新标签页打开。</li>
+          <li>链接卡片也能框选了：框住几个链接卡片就能一起选，选好后点工具栏的复制选中链接可以批量复制（一行一个链接）；只能和同类一起框选，截图和链接混在一起框选不成功。</li>
+          <li>链接卡片右键可以复制链接、在新标签页打开、删除这条链接，选中多条时按选中的条数批量处理。</li>
+          <li>详情里链接左边的头像换成封面缩略图了，拿不到封面时还是平台图标。</li>
+          <li>画廊能排序了：画廊工具栏里可以选视频在前还是图片在前、图片按最新还是最旧排，默认视频在前、图片最新在前；排好后还能在画廊里拖动调整顺序，视频只能和视频换、图片只能和图片换。</li>
+          <li>链接的封面缩略图也能当素材封面了：画廊里右键链接卡片，点“设为该素材封面”，主界面卡片和详情里的封面就换成这张图；再点图片的“设为封面”就能换回来。</li>
+          <li>链接名字改了：详情里链接上面显示作者名字，后台从链接的公开页面读（YouTube 直接读作者名，脸书和 IG 能读到就读）；读不到时显示平台全名（Instagram、Facebook、YouTube、Pinterest），不再写“关联视频源”。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">优化</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>画廊排版列数和裁切比例也能在设置 → 外观主题里改了，和画廊里改的是同一个。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">修复</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>主界面卡片右键“导出整个素材”又能用了：之前点它没反应，现在点一下就打包下载整个素材的全部图片。</li>
+          <li>画廊多选时右键“扔进回收站”那行不再写错成一张图，选几张就写几张。</li>
+        </ul>
+      </div>
       <div style="margin-bottom:18px;">
         <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.6.0（2026-11-27）</div>
         <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
