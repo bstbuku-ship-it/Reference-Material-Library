@@ -173,6 +173,8 @@ function __h178(event, ) { linkDragEnd(event); } // 🆕 2026-11-30：链接卡�
 function __h179(event, url) { linkDrop(url, event); } // 🆕 2026-11-30：链接卡片放到另一条链接上，换位
 function __h180(event, ) { setLinkCover(linkCtxUrl); } // 🆕 2026-11-30：链接右键菜单——用这条链接的封面图当素材封面
 function __h181(event, ) { clearLinkCover(); } // 🆕 2026-11-30：链接右键菜单——取消链接封面，封面回到图片
+function __h182(event, ver) { openChangelogAt(ver); } // 🆕 2026-12-01：设置 → 版本与更新 → 历史版本——查看日志，跳到对应版本
+function __h183(event, tag, ver) { downloadHistoryVersion(tag, ver); } // 🆕 2026-12-01：设置 → 版本与更新 → 历史版本——下载
 
 window.__Handlers = {
   __h2: __h2,
@@ -341,6 +343,8 @@ window.__Handlers = {
   __h179: __h179,
   __h180: __h180,
   __h181: __h181,
+  __h182: __h182,
+  __h183: __h183,
 
   h_exportWholeItem: function (event) { const it = DB.items.find(i => i.id === ctxCardId); if (it) exportWholeItem(it); }, // 🆕 v1.3：主页卡片右键"打包导出整个素材"
   h_searchInput: function (event) { if (typeof scheduleLibrarySearchRender === 'function') scheduleLibrarySearchRender(); if (typeof updateSearchClearBtn === 'function') updateSearchClearBtn(); }, // 🆕 v1.5-fix：搜索防抖 180ms，不再每按一键就全量重渲染（见 A-05）

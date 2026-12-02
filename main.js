@@ -13,7 +13,7 @@ let DB = {
 /* ═══════════════════════════════════════════════════════
    APP CONFIG (版本与远程更新配置)
 ═══════════════════════════════════════════════════════ */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 // ⬇ 填入你的 GitHub 用户名/仓库名，例如 'buku-lhy/cailiao-ku'
 const GITHUB_REPO = 'bstbuku-ship-it/Reference-Material-Library';
 
@@ -197,8 +197,15 @@ const PLATFORMS = {
 // 读不到作者名时绝不编一个“关联视频源”之类的假名字；以前存进库里的那几个假名字
 // （关联视频源／关联视频／关联原视频）显示时一律按“没读到”处理。
 const _LINK_BAD_NAMES = ['关联视频源', '关联视频', '关联原视频'];
+// 🆕 2026-12-02：Facebook 公共页面读到的名字经常是乱码；Instagram 则恢复读取作者名。
+function _isUnreliableNamePlatform(url) {
+  // Facebook 公共页面经常返回乱码/帖子正文，继续只显示平台名；
+  // Instagram 在 1.7.0 中大多能正确读取作者名，恢复这条读取链路。
+  return detectPlatform(url || '') === PLATFORMS.facebook;
+}
 function linkDisplayName(l) {
   if (!l) return '';
+  if (_isUnreliableNamePlatform(l.url)) return detectPlatform(l.url).fullName; // 老数据里存的乱码名字也一并不显示
   if (l.authorName && _LINK_BAD_NAMES.indexOf(l.authorName) === -1) return l.authorName;
   if (l.name && l.name !== l.url && _LINK_BAD_NAMES.indexOf(l.name) === -1) return l.name;
   const plat = detectPlatform(l.url || '');
@@ -223,7 +230,9 @@ function detectPlatform(url) {
 }
 
 function isVideoLink(url) { 
-  return /\/(reel|reels|watch|shorts|p)(\/|\?|$)/i.test(url) || /youtu\.be/i.test(url); 
+  // 🆕 2026-12-01：脸书视频地址 facebook.com/.../videos/<编号>/ 和 fb.watch 短链接也认成视频链接
+  return /\/(reel|reels|watch|shorts|p)(\/|\?|$)/i.test(url) || /youtu\.be/i.test(url)
+    || /(?:facebook|fb)\.com\/(?:[^?#]*\/)?videos\/\d+/i.test(url) || /(?:^|\/\/|\.)fb\.watch(?:\/|$)/i.test(url);
 }
 
 function extractNameFromUrl(url) {
@@ -231,10 +240,11 @@ function extractNameFromUrl(url) {
     const u = new URL(url.startsWith('http') ? url : 'https://'+url);
     // YouTube：地址里没有用户名，作者名靠 oEmbed 读，这里不编名字
     if (/youtube\.com|youtu\.be/i.test(u.hostname)) return '';
+    if (/(^|\.)fb\.watch$/i.test(u.hostname)) return ''; // 🆕 2026-12-01：fb.watch 短链接第一节是短码、不是用户名
     const parts = u.pathname.split('/').filter(Boolean);
     if(isVideoLink(url)) {
       // instagram.com/用户名/reel/xxx → 第一节就是用户名；p/xxx、watch 这类没有用户名
-      if(parts[0] && !['reel','reels','watch','shorts','p'].includes(parts[0])) return parts[0];
+      if(parts[0] && !['reel','reels','watch','shorts','p','videos'].includes(parts[0])) return parts[0];
       return ''; // 🆕 2026-12-01：没有用户名就留空，不再写“关联视频源”假名字
     }
     return parts.pop() || u.hostname;
@@ -1200,7 +1210,28 @@ function openSettings() {
 function closeSettings() { if(document.getElementById('settings-modal')) document.getElementById('settings-modal').classList.remove('show'); }
 
 // 🆕 v1.6.0：设置 → 关于 → 更新日志——单独弹窗，叠在设置上面，关了回到设置（分层由 MutationObserver 自动处理）。
-function openChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) { m.style.zIndex = '1020'; m.classList.add('show'); } }
+function openChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) { m.style.zIndex = '1020'; m.classList.add('show'); const b = m.querySelector('.modal-body'); if (b) b.scrollTop = 0; } }
+// 🆕 2026-12-01：设置 → 版本与更新 → 历史版本里点“查看日志”，打开更新日志并跳到对应版本那一节。
+function openChangelogAt(ver) {
+  openChangelogModal();
+  const m = document.getElementById('changelog-modal'); if (!m) return;
+  const body = m.querySelector('.modal-body'); if (!body) return;
+  const head = 'v' + String(ver).replace(/^v/i, '');
+  const sec = Array.from(body.children).find(d => {
+    const t = d.firstElementChild ? d.firstElementChild.textContent.trim() : '';
+    return t === head || t.indexOf(head + '（') === 0;
+  });
+  if (sec) body.scrollTop += sec.getBoundingClientRect().top - body.getBoundingClientRect().top - 20;
+}
+// 🆕 2026-12-01：历史版本下载——地址是 releases/download/<tag>/Reference-Material-Library-v<ver>.zip。
+function downloadHistoryVersion(tag, ver) {
+  if (!/^v\d+(?:\.\d+)*$/.test(String(tag)) || !/^\d+(?:\.\d+)*$/.test(String(ver))) return;
+  const a = document.createElement('a');
+  a.href = `https://github.com/${GITHUB_REPO}/releases/download/${tag}/Reference-Material-Library-v${ver}.zip`;
+  a.download = `Reference-Material-Library-v${ver}.zip`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  showToast(`⬇️ v${ver} 下载已开始`, 'success');
+}
 function closeChangelogModal() { const m = document.getElementById('changelog-modal'); if (m) m.classList.remove('show'); }
 
 // 2026-11-27：弹窗分层——后弹出的弹窗按打开顺序叠在上面（z-index 递增），下面的弹窗保留显示，
@@ -1421,9 +1452,9 @@ function renderLibraryGrid() {
       // 安全审计 2026-11-27（C-01）：没搜索词时标题原样拼进 innerHTML，导入备份里带 <img onerror> 的标题会直接执行；无搜索词也要转义。
       const displayTitle = q ? highlightMatch(it.title || '尚未命名', q) : escapeHtml(it.title || '尚未命名');
 
-      return `<div class="card${selectedId === it.id ? ' selected' : ''}${libSelectedIds.has(it.id) ? ' multi-selected' : ''}" draggable="true" data-id="${it.id}"
+      return `<div class="card${selectedId === it.id ? ' selected' : ''}${libSelectedIds.has(it.id) ? ' multi-selected' : ''}" draggable="false" data-id="${it.id}"
         data-act="__h103" data-evt="click" data-act-args="${JSON.stringify([it.id]).replace(/"/g, "&quot;")}" data-act2="__h104" data-evt2="dblclick" data-act-args2="${JSON.stringify([it.id]).replace(/"/g, "&quot;")}" data-act3="__h105" data-evt3="contextmenu" data-act-args3="${JSON.stringify([it.id]).replace(/"/g, "&quot;")}"
-        data-act4="__h106" data-evt4="dragstart" data-act-args4="${JSON.stringify([it.id]).replace(/"/g, "&quot;")}" data-act5="__h107" data-evt5="dragend" data-act-args5="[]" data-act6="__h108" data-evt6="dragover" data-act-args6="[]" data-act7="__h109" data-evt7="drop" data-act-args7="${JSON.stringify([it.id]).replace(/"/g, "&quot;")}">
+       /g, "&quot;")}"/g, "&quot;")}">
         <div class="card-thumb">${thHtml}${reelOverlay}</div>
         <div class="card-body">
           <div class="card-title" title="${escapeHtml(it.title)}">${displayTitle}</div>
@@ -1461,6 +1492,9 @@ function onLibGridScroll() {
   if (libScrollRaf) return;
   libScrollRaf = requestAnimationFrame(() => {
     libScrollRaf = 0;
+    // 拖拽期间必须保持当前已加载卡片的 DOM 稳定，否则分页重绘会移除占位节点，
+    // 导致拖拽结束时无法还原准确的插入锚点。
+    if (document.body.classList.contains('custom-sort-active')) return;
     const rootEl = document.getElementById('grid-wrapper');
     if (!rootEl || libVisibleLimit >= libFilteredCount) return;
     if (rootEl.scrollTop + rootEl.clientHeight < rootEl.scrollHeight - 600) return;
@@ -1478,10 +1512,11 @@ function bindLibGridScroll() {
   libScrollBound = true;
 }
 function scheduleLibGridLoadMore() {
-  if (libLoadMoreScheduled) return;
+  if (document.body.classList.contains('custom-sort-active') || libLoadMoreScheduled) return;
   libLoadMoreScheduled = true;
   requestAnimationFrame(() => {
     libLoadMoreScheduled = false;
+    if (document.body.classList.contains('custom-sort-active')) return;
     const rootEl = document.getElementById('grid-wrapper');
     if (!rootEl || libVisibleLimit >= libFilteredCount) return;
     if (rootEl.scrollHeight - rootEl.scrollTop - rootEl.clientHeight < 600) {
@@ -1544,6 +1579,7 @@ function pushUndoSnapshot(itemId, label) {
     itemId, label,
     prevTitle: it.title, prevCategoryId: it.categoryId,
     prevTags: [...(it.tags || [])], prevLinks: JSON.parse(JSON.stringify(it.links || [])),
+    prevCoverLinkUrl: it.coverLinkUrl || '', // 🆕 2026-12-01：撤销时封面链接也一起恢复
   });
   if (undoStack.length > 30) undoStack.shift();
 }
@@ -1561,7 +1597,10 @@ async function performUndo() {
   }
 
   it.title = u.prevTitle; it.categoryId = u.prevCategoryId; it.tags = u.prevTags; it.links = u.prevLinks;
-  renderLibrary(); renderSidebarStats(); renderDetailPanel(); scheduleSave();
+  it.coverLinkUrl = u.prevCoverLinkUrl || ''; // 🆕 2026-12-01：封面链接跟着恢复
+  renderLibrary(); renderSidebarStats(); renderDetailPanel();
+  if (currentNineGridItemId === it.id) renderNineGrid();
+  scheduleSave();
   showToast(`↩️ 已撤销：${u.label}`);
 }
 
@@ -2184,7 +2223,16 @@ function addLinkFromInput() {
   requestLinkThumb(it.id, it.links.length - 1); // 🆕 2026-11-30：新粘的链接自动去后台取封面图
   document.getElementById('link-input').value=''; document.getElementById('link-input').classList.remove('error'); errBox.style.display='none'; renderDetailPanel(); scheduleSave();
 }
-function removeLink(i) { const it=DB.items.find(x=>x.id===selectedId); if(it) { pushUndoSnapshot(it.id, '删除链接'); it.links.splice(i,1); renderDetailPanel(); scheduleSave(); } }
+function removeLink(i) {
+  const it = DB.items.find(x => x.id === selectedId); if (!it) return;
+  pushUndoSnapshot(it.id, '删除链接');
+  it.links.splice(i, 1);
+  // 🆕 2026-12-01：删掉的正是封面链接，封面链接跟着清掉；详情、主页卡片、画廊都重画，主页卡片不再留着旧封面
+  if (it.coverLinkUrl && !it.links.some(l => l.url === it.coverLinkUrl)) it.coverLinkUrl = '';
+  renderDetailPanel(); renderLibraryGrid();
+  if (currentNineGridItemId === it.id) renderNineGrid();
+  scheduleSave();
+}
 
 // 🆕 2026-11-30：链接封面缩略图——把链接发给后台 Service Worker 抓公开封面（og:image 等），
 // 抓到的地址存在链接记录里（thumb / thumbStatus / thumbFetchedAt），画廊里按它显示。
@@ -2192,7 +2240,7 @@ function removeLink(i) { const it=DB.items.find(x=>x.id===selectedId); if(it) { 
 const _linkThumbInflight = new Set();
 function thumbFailText(reason) {
   switch (reason) {
-    case 'login-required': return '需要登录';
+    case 'login-required': return '对方没提供公开封面，可能要登录才能看';
     case 'timeout': return '对方网站超时没响应';
     case 'invalid-url': return '链接格式不对';
     case 'fetch-failed': return '连不上对方网站';
@@ -2209,7 +2257,9 @@ async function requestLinkThumb(itemId, linkIdx, opts) {
   const needThumb = !link.thumb;
   // 🆕 2026-12-01：作者名没读到过、或上次读失败已超过 24 小时，就再读一次——
   // 哪怕封面已经有了（老链接只有封面、没有作者名，也要补读一次作者名）。
-  const needAuthor = !link.authorName && !(link.authorFetchedAt && Date.now() - link.authorFetchedAt < 24 * 3600 * 1000);
+  // authorParserVersion 用于让旧版本曾跳过 IG 作者名读取的记录，在本次升级后补读一次。
+  const needAuthor = !_isUnreliableNamePlatform(link.url) && !link.authorName &&
+    (link.authorParserVersion !== 2 || !(link.authorFetchedAt && Date.now() - link.authorFetchedAt < 24 * 3600 * 1000));
   if (!needThumb && !needAuthor) return;
   if (needThumb && link.thumbStatus === 'failed' && link.thumbFetchedAt && Date.now() - link.thumbFetchedAt < 24 * 3600 * 1000 && !needAuthor) return;
   const url = link.url; if (!url || _linkThumbInflight.has(url)) return;
@@ -2219,9 +2269,10 @@ async function requestLinkThumb(itemId, linkIdx, opts) {
     const res = await chrome.runtime.sendMessage({ type: 'fetch-link-thumb', url });
     // 作者名和封面图同一趟回来：作者名读到了就存下来（详情和画廊的名字都靠它），
     // 没封面但读到了作者名也不丢——作者名照样存。
-    if (res && res.author) { link.authorName = res.author; link.authorStatus = 'ok'; }
+    if (res && res.author && !_isUnreliableNamePlatform(url)) { link.authorName = res.author; link.authorStatus = 'ok'; }
     else { link.authorStatus = 'failed'; }
     link.authorFetchedAt = Date.now();
+    link.authorParserVersion = 2;
     if (res && res.ok && res.thumb) {
       link.thumb = res.thumb; link.thumbStatus = 'ok'; link.thumbFetchedAt = Date.now();
     } else if (needThumb) {
@@ -2230,11 +2281,16 @@ async function requestLinkThumb(itemId, linkIdx, opts) {
     }
     scheduleSave();
     if (currentNineGridItemId === itemId) renderNineGrid();
+    // 🆕 2026-12-01：素材没有图片、这条链接的封面后抓到并成了封面时，主页卡片跟着刷新一次（里面会连详情一起重画）
+    let _gridRefreshed = false;
+    if (res && res.ok && res.thumb && !(item.shots || []).some(s => s.type !== 'reel') && getItemCoverLink(item) === link) {
+      renderLibraryGrid(); _gridRefreshed = true;
+    }
     // 🆕 2026-11-30：封面抓到了，详情里那条链接的头像也要换成封面图
     // 🆕 2026-12-01：作者名抓到了也要重画详情，不然名字还是旧的平台简称
-    if (selectedId === itemId && res && ((res.ok && res.thumb) || res.author)) renderDetailPanel();
+    if (!_gridRefreshed && selectedId === itemId && res && ((res.ok && res.thumb) || res.author)) renderDetailPanel();
   } catch (e) {
-    link.authorStatus = 'failed'; link.authorFetchedAt = Date.now();
+    link.authorStatus = 'failed'; link.authorFetchedAt = Date.now(); link.authorParserVersion = 2;
     if (needThumb) { link.thumbStatus = 'failed'; link.thumbFetchedAt = Date.now(); }
     scheduleSave();
   } finally { _linkThumbInflight.delete(url); }
@@ -2805,13 +2861,23 @@ async function restoreSelectedTrash() {
         const item = DB.items.find(i => i.id === t.originalItemId);
         if (item) {
           if (dirHandle && t.data.type !== 'reel') await moveFs(dirHandle, `已删除（回收站）/${shotTrashFileName(t.data)}`, `${getItemFolderPath(item)}/${shotFileName(t.data)}`, true);
-          item.shots.push(t.data);
+          // 🆕 2026-12-01：还原的这张图原来是封面，就重新当封面（其他图的封面标记清掉，并排回第一张）
+          if (t.data.pinned && t.data.type !== 'reel') {
+            item.shots.forEach(s => { s.pinned = false; });
+            t.data.pinned = true;
+            item.shots.unshift(t.data);
+          } else {
+            t.data.pinned = false;
+            item.shots.push(t.data);
+          }
         } else { showToast(`该图片所属的素材已被永久删除，请先一并勾选对应的素材再一起还原`, 'error'); continue; }
       }
       DB.trash.splice(idx, 1);
     }
   }
-  trashSelectedIds.clear(); scheduleSave(); renderSidebarStats(); renderTrashView(); showToast('✅ 已成功还原，数据已恢复');
+  trashSelectedIds.clear(); scheduleSave(); renderSidebarStats(); renderTrashView();
+  renderLibraryGrid(); renderDetailPanel(); // 🆕 2026-12-01：还原完重画主页卡片和详情，封面跟着回来
+  showToast('✅ 已成功还原，数据已恢复');
 }
 
 // 🆕 v1.3：永久删除二次确认弹窗（替代浏览器原生 prompt），返回 Promise<boolean>
@@ -3139,14 +3205,23 @@ function linkDrop(url, e) {
 
 // 🆕 2026-11-30：视频的封面缩略图也能当素材封面（不限制只能是图片）。
 // item.coverLinkUrl 存的是被设为封面的那条链接地址；删掉那条链接时要清掉。
+// 🆕 2026-12-01：没指定封面链接（或指定的那条已不在／没封面图）、而且素材里没有图片时，
+// 第一个带封面图的链接直接当封面；有图片还是图片的，指定了封面链接的还是指定的。
+function _linkHasThumb(l) { return !!(l && l.thumb && /^https?:\/\//i.test(l.thumb)); }
 function getItemCoverLink(item) {
-  if (!item || !item.coverLinkUrl) return null;
-  return (item.links || []).find(l => l.url === item.coverLinkUrl && l.thumb && /^https?:\/\//i.test(l.thumb)) || null;
+  if (!item) return null;
+  const links = item.links || [];
+  if (item.coverLinkUrl) {
+    const picked = links.find(l => l.url === item.coverLinkUrl && _linkHasThumb(l));
+    if (picked) return picked;
+  }
+  if ((item.shots || []).some(s => s.type !== 'reel')) return null;
+  return links.find(_linkHasThumb) || null;
 }
 function setLinkCover(url) {
   document.getElementById('ctx-link')?.classList.remove('show');
   const item = DB.items.find(i => i.id === currentNineGridItemId);
-  if (!item || !getItemCoverLink({ ...item, coverLinkUrl: url })) return;
+  if (!item || !(item.links || []).some(l => l.url === url && _linkHasThumb(l))) return;
   item.coverLinkUrl = url;
   renderNineGrid(); renderDetailPanel(); renderLibraryGrid(); scheduleSave();
   showToast('⭐ 已设为该素材的专属封面');
@@ -3157,7 +3232,9 @@ function clearLinkCover() {
   if (!item) return;
   item.coverLinkUrl = '';
   renderNineGrid(); renderDetailPanel(); renderLibraryGrid(); scheduleSave();
-  showToast('✅ 已取消链接封面，封面回到图片');
+  // 🆕 2026-12-01：提示按实际回落说——有图回图、没图回第一个链接、都没有就只说已取消
+  const hasImg = (item.shots || []).some(s => s.type !== 'reel');
+  showToast(hasImg ? '✅ 已取消指定封面，封面回到图片' : (getItemCoverLink(item) ? '✅ 已取消指定封面，封面回到第一个链接' : '✅ 已取消指定封面'));
 }
 
 function toggleNineSelectAll() {
@@ -3212,6 +3289,13 @@ function updateNineGridToolbar() {
   
   // 共 X 张的总数同步刷新（上传/删除图片后都会调用本函数）
   if(document.getElementById('nine-total-count')) document.getElementById('nine-total-count').textContent = valids.length;
+  // 🆕 2026-12-02：数量里把链接也算上——共 N 张 · M 条链接（没有链接就不显示后半截）
+  const _linkCnt = item ? (item.links || []).length : 0;
+  const _lcWrap = document.getElementById('nine-link-count-wrap');
+  if (_lcWrap) {
+    _lcWrap.style.display = _linkCnt > 0 ? '' : 'none';
+    const _lcNum = document.getElementById('nine-link-count'); if (_lcNum) _lcNum.textContent = _linkCnt;
+  }
   
   const isAll = nineGridSelectedIds.size > 0 && nineGridSelectedIds.size === valids.length;
   if(document.getElementById('btn-nine-select-all')) {
@@ -3308,15 +3392,19 @@ function renderNineGrid() {
     const thumb = (l.thumb && /^https?:\/\//i.test(l.thumb)) ? l.thumb : '';
     const isSel = nineLinkSelectedUrls.has(l.url);
     const isCover = item.coverLinkUrl === l.url;
-    return `<div class="nine-item nine-link-item${isSel ? ' nine-selected' : ''}" style="${styleStr}" title="${escapeHtml(l.url)}" data-link-url="${escapeHtml(l.url)}" draggable="true"
+    // 🆕 2026-12-01：视频链接（脸书、油管）的卡片中间加小播放按钮；文章链接、没封面图的占位图标不加；
+    // IG 的封面图里自带一个播放按钮，不再重复加，免得两个叠在一起。
+    const showPlay = !!thumb && isVideoLink(l.url) && (plat === PLATFORMS.facebook || plat === PLATFORMS.youtube);
+    return `<div class="nine-item nine-link-item${isSel ? ' nine-selected' : ''}" style="${styleStr}" title="${escapeHtml(l.url)}" data-link-url="${escapeHtml(l.url)}" draggable="false"
       data-act="__h170" data-evt="click" data-act-args="${JSON.stringify([l.url.startsWith('http') ? l.url : 'https://' + l.url]).replace(/"/g, '&quot;')}"
-      data-act2="__h177" data-evt2="dragstart" data-act-args2="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}"
-      data-act3="__h178" data-evt3="dragend" data-act-args3="[]"
-      data-act4="__h124" data-evt4="dragover" data-act-args4="[]"
-      data-act5="__h179" data-evt5="drop" data-act-args5="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}"
+     /g, '&quot;')}"
+     
+     
+     /g, '&quot;')}"
       data-act6="__h175" data-evt6="contextmenu" data-act-args6="${JSON.stringify([l.url]).replace(/"/g, '&quot;')}">
       ${thumb ? `<img class="nine-link-thumb-img" src="${escapeHtml(thumb)}" style="width:100%;height:100%;object-fit:cover;pointer-events:none;" alt="">` : ''}
       <div class="nine-link-ph" style="display:${thumb ? 'none' : 'flex'};"><i class="${plat.icon}"></i></div>
+      ${showPlay ? `<div class="nine-link-play"><i class="ti ti-player-play-filled"></i></div>` : ''}
       <div class="nine-sel-icon"><i class="ti ti-check"></i></div>
       ${isCover ? `<div class="nine-badge-cover"><i class="ti ti-star"></i> 封面</div>` : ''}
       <div class="nine-link-chip"><i class="${plat.icon}"></i><span>${escapeHtml(plat.key)} · ${escapeHtml(name)}</span></div>
@@ -3327,9 +3415,9 @@ function renderNineGrid() {
     if (s.type === 'reel') return ''; // 九宫格矩阵中绝不显示纯视频卡片
     const isSel = nineGridSelectedIds.has(idx);
     
-    return `<div class="nine-item ${isSel ? 'nine-selected' : ''}" style="${styleStr}" draggable="true" title="单击选中 / 双击或点放大镜查看大图" data-nine-idx="${idx}"
+    return `<div class="nine-item ${isSel ? 'nine-selected' : ''}" style="${styleStr}" draggable="false" title="单击选中 / 双击或点放大镜查看大图" data-nine-idx="${idx}"
       data-act="__h121" data-evt="click" data-act-args="${JSON.stringify([idx]).replace(/"/g, "&quot;")}" 
-      data-act2="__h122" data-evt2="dragstart" data-act-args2="${JSON.stringify([idx]).replace(/"/g, "&quot;")}" data-act3="__h123" data-evt3="dragend" data-act-args3="[]" data-act4="__h124" data-evt4="dragover" data-act-args4="[]" data-act5="__h125" data-evt5="drop" data-act-args5="${JSON.stringify([idx]).replace(/"/g, "&quot;")}"
+     /g, "&quot;")}"/g, "&quot;")}"
       data-act6="__h126" data-evt6="contextmenu" data-act-args6="${JSON.stringify([idx]).replace(/"/g, "&quot;")}"
       data-act7="__h133" data-evt7="dblclick" data-act-args7="${JSON.stringify([item.id, idx]).replace(/"/g, "&quot;")}">
       
@@ -3349,6 +3437,8 @@ function renderNineGrid() {
       img.style.display = 'none';
       const ph = img.parentElement && img.parentElement.querySelector('.nine-link-ph');
       if (ph) ph.style.display = 'flex';
+      const pb = img.parentElement && img.parentElement.querySelector('.nine-link-play');
+      if (pb) pb.style.display = 'none'; // 封面没加载出来，占位图标上不放播放按钮
     });
   });
 }
@@ -4403,12 +4493,65 @@ async function checkForUpdate(isManual = false) {
   }
 }
 
+// 🆕 2026-12-01：更新提醒框的发布说明按“新增／优化／修复”分组画成淡色卡片（绿／蓝／红用插件现有的状态色），
+// 标题加粗变色、带条数，条目保留“- ”前缀；发布说明自带的标题行（素材参考库 vX.Y.Z …）跳过不画；
+// 没有分组标题的老说明（平铺的、“暂无更新说明。”）仍是纯文字，不硬分组。
+// 说明文字是发布页上拉下来的外部文字：纯文字走 textContent，分组走 innerHTML 但每一段都先 escapeHtml，不执行。
+const _UPD_GROUP_STYLE = {
+  '新增': { color: 'var(--txgr)', bg: 'var(--bggr)' },
+  '优化': { color: 'var(--txac)', bg: 'var(--bgac)' },
+  '修复': { color: 'var(--txdr)', bg: 'var(--bgdr)' },
+};
+const _UPD_NOTES_PLAIN_CSS = 'font-size:12px;color:var(--tx2);line-height:1.7;white-space:pre-wrap;background:var(--s0);border-radius:var(--radius-xs);padding:12px 14px;border:0.5px solid var(--bd);font-family:var(--font);';
+const _UPD_NOTES_GROUPED_CSS = 'font-size:12px;color:var(--tx2);line-height:1.7;font-family:var(--font);';
+function parseUpdateNotes(notes) {
+  const groups = [], intro = [];
+  let cur = null;
+  String(notes == null ? '' : notes).split(/\r?\n/).forEach(raw => {
+    const line = raw.trim();
+    if (!line) return;
+    if (/^(新增|优化|修复)$/.test(line)) { cur = { name: line, lines: [] }; groups.push(cur); return; }
+    if (!cur) {
+      if (/^(?:#+\s*)?(?:素材参考库|v?\d+\.\d+)/i.test(line)) return; // 自带的标题行，框里已经有版本号了
+      intro.push(line);
+      return;
+    }
+    cur.lines.push(line);
+  });
+  return { groups, intro };
+}
+function renderUpdateNotes(box, notes) {
+  if (!box) return;
+  const parsed = parseUpdateNotes(notes);
+  if (!parsed.groups.length) { // 老说明：纯文字
+    box.style.cssText = _UPD_NOTES_PLAIN_CSS;
+    box.textContent = notes;
+    return;
+  }
+  box.style.cssText = _UPD_NOTES_GROUPED_CSS;
+  let html = '';
+  if (parsed.intro.length) html += `<div style="margin-bottom:8px;">${parsed.intro.map(t => escapeHtml(t)).join('<br>')}</div>`;
+  parsed.groups.forEach(g => {
+    if (!g.lines.length) return;
+    const st = _UPD_GROUP_STYLE[g.name];
+    const isBullet = t => /^[-*•]\s/.test(t);
+    const count = g.lines.filter(isBullet).length || g.lines.length;
+    html += `<div style="margin-bottom:8px;padding:10px 12px;border-radius:var(--radius-xs);background:${st.bg};">`
+      + `<div style="font-weight:700;color:${st.color};margin-bottom:4px;">${escapeHtml(g.name)} · ${count} 条</div>`
+      + g.lines.map(t => isBullet(t)
+          ? `<div style="padding-left:1em;text-indent:-1em;">${escapeHtml(t)}</div>`
+          : `<div>${escapeHtml(t)}</div>`).join('')
+      + `</div>`;
+  });
+  box.innerHTML = html;
+}
+
 function showUpdateModal(newVer, notes, downloadUrl) {
   _pendingUpdateVersion = newVer;
   const el = id => document.getElementById(id);
   if (el('update-cur-ver')) el('update-cur-ver').textContent = APP_VERSION;
   if (el('update-new-ver')) el('update-new-ver').textContent = newVer;
-  if (el('update-notes')) el('update-notes').textContent = notes;
+  renderUpdateNotes(el('update-notes'), notes);
   if (el('update-download-btn')) {
     el('update-download-btn').onclick = () => {
       const a = document.createElement('a');
@@ -4492,3 +4635,394 @@ bootSystem();
 applyResponsiveLayout();
 // 启动后延迟 3 秒静默检测版本更新
 setTimeout(() => checkForUpdate(false), 3000);
+
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   v1.7.1：统一指针拖拽排序（主页素材 / 画廊图片 / 画廊链接）
+   不使用 HTML5 Drag & Drop。按下后移动超过 5px 才进入拖拽，点击/双击/框选仍由原逻辑处理。
+   ═══════════════════════════════════════════════════════════════════════ */
+(function installSmoothPointerSorting() {
+  if (window.__smoothPointerSortingInstalled) return;
+  window.__smoothPointerSortingInstalled = true;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .custom-sort-source-hidden { display:none !important; }
+    .custom-sort-placeholder {
+      box-sizing:border-box; min-width:0; min-height:42px;
+      border:2px dashed var(--ac, #6b8cff); border-radius:12px;
+      background:color-mix(in srgb, var(--ac, #6b8cff) 10%, transparent);
+      opacity:.9; pointer-events:none;
+    }
+    .custom-sort-ghost {
+      position:fixed !important; z-index:2147483000 !important;
+      pointer-events:none !important; margin:0 !important;
+      transform:scale(1.035); transform-origin:center center;
+      opacity:.94; box-shadow:0 18px 48px rgba(0,0,0,.28);
+      transition:transform .12s ease, box-shadow .12s ease;
+      will-change:left,top,transform;
+    }
+    .custom-sort-moving { transition:transform 170ms cubic-bezier(.2,.75,.25,1) !important; }
+    body.custom-sort-active { cursor:grabbing !important; user-select:none !important; }
+  `;
+  document.head.appendChild(style);
+
+  let pending = null;
+  let active = null;
+  let suppressClickUntil = 0;
+
+  function collectionFor(el) {
+    if (el.matches('.card[data-id]') && el.closest('#grid')) {
+      return { type:'home', itemId:null, container:el.parentElement, selector:'.card[data-id]' };
+    }
+    if (el.matches('.nine-item[data-nine-idx]') && el.closest('#nine-container')) {
+      return { type:'shot', itemId:currentNineGridItemId, container:el.parentElement, selector:'.nine-item[data-nine-idx]' };
+    }
+    if (el.matches('.nine-link-item[data-link-url]') && el.closest('#nine-container')) {
+      return { type:'link', itemId:currentNineGridItemId, container:el.parentElement, selector:'.nine-link-item[data-link-url]' };
+    }
+    return null;
+  }
+
+  function keyFor(el, type, itemId) {
+    if (!el) return null;
+    if (type === 'home') return el.getAttribute('data-id');
+    if (type === 'shot') {
+      const item = DB.items.find(x => x.id === (itemId || currentNineGridItemId));
+      const shot = item && item.shots && item.shots[Number(el.getAttribute('data-nine-idx'))];
+      return shot && shot.id ? shot.id : null;
+    }
+    return el.getAttribute('data-link-url');
+  }
+
+  function getDraggedKeys(el, collection) {
+    const type = collection.type;
+    const key = keyFor(el, type, collection.itemId);
+    if (!key) return [];
+    if (type === 'home' && libSelectedIds.has(key)) return Array.from(libSelectedIds);
+    if (type === 'shot') {
+      const idx = Number(el.getAttribute('data-nine-idx'));
+      if (nineGridSelectedIds.has(idx)) {
+        const item = DB.items.find(x => x.id === collection.itemId);
+        return item && item.shots
+          ? Array.from(nineGridSelectedIds).map(i => item.shots[i] && item.shots[i].id).filter(Boolean)
+          : [key];
+      }
+    }
+    if (type === 'link' && nineLinkSelectedUrls.has(key)) return Array.from(nineLinkSelectedUrls);
+    return [key];
+  }
+
+  function nodesFor(collection) {
+    if (!collection || !collection.container) return [];
+    return Array.from(collection.container.querySelectorAll(collection.selector));
+  }
+
+  function capture(nodes) {
+    const map = new Map();
+    nodes.forEach(n => {
+      if (!n.classList.contains('custom-sort-source-hidden')) map.set(n, n.getBoundingClientRect());
+    });
+    return map;
+  }
+
+  function animateFrom(before) {
+    before.forEach((r, n) => {
+      if (!n.isConnected || n.classList.contains('custom-sort-source-hidden')) return;
+      const now = n.getBoundingClientRect();
+      const dx = r.left - now.left, dy = r.top - now.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      n.style.transition = 'none';
+      n.style.transform = `translate(${dx}px,${dy}px)`;
+      n.getBoundingClientRect();
+      n.classList.add('custom-sort-moving');
+      n.style.transition = '';
+      n.style.transform = '';
+      requestAnimationFrame(() => {
+        n.addEventListener('transitionend', () => {
+          n.classList.remove('custom-sort-moving');
+          n.style.transition = '';
+        }, { once:true });
+      });
+    });
+  }
+
+  function startDrag(e) {
+    const collection = pending.collection;
+    const source = pending.source;
+    const requestedKeys = new Set(pending.keys);
+    const all = nodesFor(collection);
+
+    // 仅将当前 DOM 中已加载、可见的项目纳入本次拖动。
+    // 主页 Shift/Ctrl+A 选择集合可能覆盖尚未加载的分页数据，不能把那些项目偷偷一起移动。
+    const selectedNodes = all.filter(n => requestedKeys.has(keyFor(n, collection.type, collection.itemId)));
+    const sourceKey = keyFor(source, collection.type, collection.itemId);
+    if (!selectedNodes.length || !sourceKey || !selectedNodes.some(n => keyFor(n, collection.type, collection.itemId) === sourceKey)) return false;
+    const keys = selectedNodes.map(n => keyFor(n, collection.type, collection.itemId)).filter(Boolean);
+    if (!keys.length) return false;
+
+    // 主页拖动未选中项时，行为与旧版一致：把它设为唯一选中项。
+    if (collection.type === 'home' && !libSelectedIds.has(sourceKey)) {
+      libSelectedIds.clear();
+      libSelectedIds.add(sourceKey);
+      updateGridSelectionClasses();
+      updateLibBatchBar();
+    }
+
+    const placeholderRect = selectedNodes[0].getBoundingClientRect();
+    const sourceRect = source.getBoundingClientRect();
+    const before = capture(all);
+    const placeholder = document.createElement('div');
+    placeholder.className = 'custom-sort-placeholder';
+    placeholder.style.width = placeholderRect.width + 'px';
+    placeholder.style.height = placeholderRect.height + 'px';
+    placeholder.style.aspectRatio = getComputedStyle(selectedNodes[0]).aspectRatio || '';
+    selectedNodes[0].parentNode.insertBefore(placeholder, selectedNodes[0]);
+    selectedNodes.forEach(n => n.classList.add('custom-sort-source-hidden'));
+
+    // 使用实际按下的卡片作为组合预览，确保鼠标抓取点与预览位置一致。
+    const ghost = source.cloneNode(true);
+    ghost.classList.remove('custom-sort-source-hidden','selected','multi-selected','nine-selected');
+    ghost.classList.add('custom-sort-ghost');
+    ghost.style.width = sourceRect.width + 'px';
+    ghost.style.height = sourceRect.height + 'px';
+    ghost.style.left = sourceRect.left + 'px';
+    ghost.style.top = sourceRect.top + 'px';
+    ghost.removeAttribute('data-act');
+    ghost.removeAttribute('data-act2');
+    ghost.removeAttribute('data-act3');
+    document.body.appendChild(ghost);
+    if (keys.length > 1) {
+      const count = document.createElement('div');
+      count.textContent = `+${keys.length - 1}`;
+      count.style.cssText = 'position:absolute;right:8px;top:8px;padding:4px 9px;border-radius:20px;background:#2563eb;color:#fff;font-weight:700;font-size:13px;';
+      ghost.appendChild(count);
+    }
+
+    animateFrom(before);
+    document.body.classList.add('custom-sort-active');
+    active = {
+      collection, keys, selectedNodes, placeholder, ghost,
+      offsetX:pending.offsetX, offsetY:pending.offsetY,
+      pointerId:pending.pointerId
+    };
+    pending = null;
+    moveGhost(e);
+    return true;
+  }
+
+  function moveGhost(e) {
+    if (!active) return;
+    active.ghost.style.left = (e.clientX - active.offsetX) + 'px';
+    active.ghost.style.top = (e.clientY - active.offsetY) + 'px';
+  }
+
+  function sameCollectionTarget(node, drag) {
+    if (!drag || !node || node === drag.placeholder || node.classList.contains('custom-sort-source-hidden')) return false;
+    if (drag.collection.type === 'home') return !!node.matches('.card[data-id]');
+    if (drag.collection.type === 'shot') return !!node.matches('.nine-item[data-nine-idx]');
+    return !!node.matches('.nine-link-item[data-link-url]');
+  }
+
+  function positionPlaceholder(e) {
+    const collection = active.collection;
+    const candidates = nodesFor(collection).filter(n => !n.classList.contains('custom-sort-source-hidden'));
+    if (!candidates.length) return;
+    let nearest = null, best = Infinity;
+    candidates.forEach(n => {
+      const r = n.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width/2);
+      const dy = e.clientY - (r.top + r.height/2);
+      const distance = dx*dx + dy*dy;
+      if (distance < best) { best = distance; nearest = n; }
+    });
+    if (!nearest) return;
+    const r = nearest.getBoundingClientRect();
+    const after = (e.clientY > r.top + r.height/2) ||
+      (Math.abs(e.clientY - (r.top+r.height/2)) < r.height*.35 && e.clientX > r.left+r.width/2);
+    const before = capture(nodesFor(collection));
+    if (after) nearest.parentNode.insertBefore(active.placeholder, nearest.nextSibling);
+    else nearest.parentNode.insertBefore(active.placeholder, nearest);
+    animateFrom(before);
+  }
+
+  function getInsertionAnchor(drag) {
+    if (!drag || !drag.placeholder || !drag.placeholder.isConnected) return null;
+    const collection = drag.collection;
+    let node = drag.placeholder.nextElementSibling;
+    while (node && !sameCollectionTarget(node, drag)) node = node.nextElementSibling;
+    if (node) return { before:keyFor(node, collection.type, collection.itemId) };
+    node = drag.placeholder.previousElementSibling;
+    while (node && !sameCollectionTarget(node, drag)) node = node.previousElementSibling;
+    if (node) return { after:keyFor(node, collection.type, collection.itemId) };
+    // 没有任何未选中的同类目标时，不猜测插入位置，避免把分页外数据错误推到列表末尾。
+    return null;
+  }
+
+  // 基于稳定 ID 先剔除移动项，再对剩余列表计算插入点，避免多选移动造成索引偏移。
+  function buildStableReorderList(items, keyOf, movingKeys, anchor) {
+    if (!Array.isArray(items) || !anchor) return null;
+    const movingSet = new Set(movingKeys);
+    const movedItems = items.filter(item => movingSet.has(keyOf(item)));
+    if (!movedItems.length) return null;
+    const remaining = items.filter(item => !movingSet.has(keyOf(item)));
+    let insertAt = -1;
+    if (anchor.before != null) insertAt = remaining.findIndex(item => keyOf(item) === anchor.before);
+    if (insertAt < 0 && anchor.after != null) {
+      const afterIndex = remaining.findIndex(item => keyOf(item) === anchor.after);
+      if (afterIndex >= 0) insertAt = afterIndex + 1;
+    }
+    if (insertAt < 0) return null;
+    remaining.splice(insertAt, 0, ...movedItems);
+    return remaining;
+  }
+
+  function arraysHaveSameOrder(a, b) {
+    return a.length === b.length && a.every((item, index) => item === b[index]);
+  }
+
+  function reorderData(drag, anchor) {
+    if (!drag || !anchor || !drag.keys.length) return false;
+    const collection = drag.collection;
+    if (collection.type === 'home') {
+      let sortModeChanged = false;
+      if ((DB.settings.sortMode || 'default') !== 'default') {
+        DB.settings.sortMode = 'default';
+        sortModeChanged = true;
+        const label = document.getElementById('sort-btn-label');
+        if (label) label.textContent = SORT_LABELS['default'];
+        showToast('ℹ️ 已自动切换为“默认排序”以便手动拖拽排序');
+      }
+      const reordered = buildStableReorderList(DB.items, item => item.id, drag.keys, anchor);
+      if (!reordered) {
+        if (sortModeChanged) { renderLibraryGrid(); scheduleSave(); }
+        return false;
+      }
+      const changed = !arraysHaveSameOrder(DB.items, reordered);
+      if (changed || sortModeChanged) {
+        DB.items = reordered;
+        libSelectedIds.clear();
+        renderLibraryGrid();
+        scheduleSave();
+        showToast('✅ 已调整素材顺序');
+      }
+      return changed;
+    }
+
+    const item = DB.items.find(x => x.id === collection.itemId);
+    if (!item) return false;
+    const isShot = collection.type === 'shot';
+    const sourceItems = isShot ? (item.shots || []) : (item.links || []);
+    const keyOf = isShot ? (value => value.id) : (value => value.url);
+    const reordered = buildStableReorderList(sourceItems, keyOf, drag.keys, anchor);
+    if (!reordered) return false;
+    const changed = !arraysHaveSameOrder(sourceItems, reordered);
+    if (!changed) return false;
+
+    if (isShot) {
+      item.shots = reordered;
+      item.customOrder = true;
+      nineGridSelectedIds.clear();
+    } else {
+      item.links = reordered;
+    }
+    renderNineGrid();
+    updateNineGridToolbar();
+    renderDetailPanel();
+    scheduleSave();
+    showToast(isShot ? '✅ 已调整图片顺序' : '✅ 已调整链接顺序');
+    return true;
+  }
+
+  function finishDrag(commit) {
+    if (!active) return;
+    const drag = active;
+    const anchor = commit ? getInsertionAnchor(drag) : null;
+    drag.ghost.remove();
+    drag.placeholder.remove();
+    drag.selectedNodes.forEach(node => node.classList.remove('custom-sort-source-hidden'));
+    document.body.classList.remove('custom-sort-active');
+    active = null;
+    pending = null;
+
+    if (commit) {
+      // 即使当前列表没有可用的同类锚点，也要吞掉拖拽后的合成 click，避免误触详情/选中。
+      suppressClickUntil = Date.now() + 350;
+      if (anchor) {
+        try {
+          reorderData(drag, anchor);
+        } catch (error) {
+          console.error('Custom sorting commit failed:', error);
+          showToast('⚠️ 排序提交失败，请重试', 'error');
+        }
+      }
+    }
+    // 取消拖动时恢复主页原本的自动补页行为。
+    if (drag.collection.type === 'home' && !commit) scheduleLibGridLoadMore();
+  }
+
+  function onPointerDown(e) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.pointerType === 'touch') return;
+    const target = e.target && e.target.closest
+      ? e.target.closest('.card[data-id], .nine-item[data-nine-idx], .nine-link-item[data-link-url]')
+      : null;
+    if (!target) return;
+    if (e.target.closest('button, a, input, textarea, .nine-zoom-hint')) return;
+    const collection = collectionFor(target);
+    if (!collection) return;
+    const keys = getDraggedKeys(target, collection);
+    if (!keys.length) return;
+    const rect = target.getBoundingClientRect();
+    pending = {
+      source:target, collection, keys,
+      startX:e.clientX, startY:e.clientY,
+      offsetX:e.clientX-rect.left, offsetY:e.clientY-rect.top,
+      pointerId:e.pointerId
+    };
+  }
+
+  function onPointerMove(e) {
+    if (!pending && !active) return;
+    const dragPointerId = active ? active.pointerId : pending.pointerId;
+    if (dragPointerId != null && e.pointerId != null && dragPointerId !== e.pointerId) return;
+    if (pending && !active) {
+      if (Math.abs(e.clientX-pending.startX) < 5 && Math.abs(e.clientY-pending.startY) < 5) return;
+      if (!startDrag(e)) { pending=null; return; }
+      e.preventDefault();
+    }
+    if (!active) return;
+    e.preventDefault();
+    moveGhost(e);
+    positionPlaceholder(e);
+    // 靠近滚动容器边缘时轻量自动滚动；主页分页重绘在拖拽结束前会暂缓。
+    const scroller = active.collection.type === 'home'
+      ? document.getElementById('grid-wrapper')
+      : document.getElementById('nine-container');
+    if (scroller) {
+      const bounds = scroller.getBoundingClientRect(), edge = 42, speed = 14;
+      if (e.clientY < bounds.top+edge) scroller.scrollTop -= speed;
+      else if (e.clientY > bounds.bottom-edge) scroller.scrollTop += speed;
+    }
+  }
+
+  function onPointerUp(e) {
+    if (active && (active.pointerId == null || e.pointerId == null || active.pointerId === e.pointerId)) finishDrag(true);
+    else if (pending && (pending.pointerId == null || e.pointerId == null || pending.pointerId === e.pointerId)) pending = null;
+  }
+
+  document.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('pointermove', onPointerMove, { capture:true, passive:false });
+  window.addEventListener('pointerup', onPointerUp, true);
+  window.addEventListener('pointercancel', e => {
+    if (active && (active.pointerId == null || e.pointerId == null || active.pointerId === e.pointerId)) finishDrag(false);
+    else pending = null;
+  }, true);
+  document.addEventListener('click', e => {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+})();

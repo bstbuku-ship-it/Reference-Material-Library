@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>素材参考库 v1.7.0</title>
+<title>素材参考库 v1.7.1</title>
 <link rel="icon" type="image/png" href="icons/icon-32.png">
 <link rel="stylesheet" href="lib/tabler-icons.min.css">
 <style>
@@ -382,6 +382,8 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 .nine-link-ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--s3); font-size: 32px; color: var(--txm); }
 .nine-link-chip { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.55); border-radius: 6px; padding: 3px 6px; pointer-events: none; z-index: 2; }
 .nine-link-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 🆕 2026-12-01：视频链接卡片中间的小播放按钮——半透明黑圆加白三角，居中，不挡点击 */
+.nine-link-play { position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(0,0,0,0.55); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; padding-left: 2px; box-sizing: border-box; pointer-events: none; z-index: 2; }
 .nine-item[draggable="true"] { cursor: grab; }
 .nine-item.nine-dragging { opacity: 0.35; }
 
@@ -782,7 +784,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
     <div class="modal-header" style="flex-wrap:wrap; gap:8px; padding-bottom:10px;">
       <i class="ti ti-layout-grid" style="color:var(--ac); font-size:20px; margin-right:6px; flex-shrink:0;"></i>
       <span class="modal-title" id="nine-title" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">图集高级画廊</span>
-      <span style="font-size:12px; color:var(--txm); font-weight:normal; white-space:nowrap; flex-shrink:0;">(共 <strong id="nine-total-count" style="color:var(--tx)">0</strong> 张)</span>
+      <span style="font-size:12px; color:var(--txm); font-weight:normal; white-space:nowrap; flex-shrink:0;">(共 <strong id="nine-total-count" style="color:var(--tx)">0</strong> 张<span id="nine-link-count-wrap" style="display:none;"> · <strong id="nine-link-count" style="color:var(--tx)">0</strong> 条链接</span>)</span>
       <div class="modal-close" data-act="__h40" data-evt="click" data-act-args="[]" style="flex-shrink:0;"><i class="ti ti-x" style="font-size:22px;"></i></div>
       
       <!-- 工具栏第二行 -->
@@ -902,7 +904,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
         <div class="set-nav-item" data-act="__h150" data-evt="click" data-act-args="[]" data-tab="image"><i class="ti ti-photo"></i> 图片加载</div>
         <div class="set-nav-item" data-act="__h150" data-evt="click" data-act-args="[]" data-tab="trash"><i class="ti ti-recycle"></i> 回收站</div>
         <div class="set-nav-item" data-act="__h150" data-evt="click" data-act-args="[]" data-tab="data"><i class="ti ti-device-floppy"></i> 数据与备份</div>
-        <div class="set-nav-item" data-act="__h150" data-evt="click" data-act-args="[]" data-tab="about"><i class="ti ti-info-circle"></i> 关于</div>
+        <div class="set-nav-item" data-act="__h150" data-evt="click" data-act-args="[]" data-tab="about"><i class="ti ti-info-circle"></i> 版本与更新</div>
       </div>
       <div class="set-panels">
         <div class="set-panel active" id="set-panel-theme">
@@ -1030,6 +1032,32 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
           <div class="set-row">
             <div><div class="set-label">检查更新</div><div class="set-desc">看看有没有新版本。</div></div>
             <div class="set-control"><button class="btn" id="btn-check-update" style="height:28px;" data-act="__h152" data-evt="click" data-act-args="[]">检查更新</button></div>
+          </div>
+          <!-- 🆕 2026-12-01：历史版本下载——最近 3 个版本（v1.7.0 官网最新、v1.6.0、v1.5.0），能下载、能跳到对应版本的更新日志 -->
+          <div style="padding-top:18px;margin-top:6px;">
+            <div class="set-label">历史版本下载</div>
+            <div class="set-desc" style="margin-bottom:4px;">最近 3 个版本，需要退回旧版时在这里下载；点“查看日志”看那个版本改了什么。</div>
+            <div class="set-row" style="align-items:center;padding:12px 0;">
+              <div><div class="set-label" style="margin-bottom:2px;">v1.7.0<span style="font-size:10px;font-weight:600;color:var(--txgr);background:var(--bggr);padding:1px 6px;border-radius:4px;margin-left:8px;vertical-align:1px;">官网最新</span></div><div class="set-desc">2026-11-30</div></div>
+              <div class="set-control">
+                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.7.0&quot;]">查看日志</button>
+                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.7.0&quot;,&quot;1.7.0&quot;]"><i class="ti ti-download"></i> 下载</button>
+              </div>
+            </div>
+            <div class="set-row" style="align-items:center;padding:12px 0;">
+              <div><div class="set-label" style="margin-bottom:2px;">v1.6.0</div><div class="set-desc">2026-11-27</div></div>
+              <div class="set-control">
+                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.6.0&quot;]">查看日志</button>
+                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.6.0&quot;,&quot;1.6.0&quot;]"><i class="ti ti-download"></i> 下载</button>
+              </div>
+            </div>
+            <div class="set-row" style="align-items:center;padding:12px 0;">
+              <div><div class="set-label" style="margin-bottom:2px;">v1.5.0</div><div class="set-desc">2026-11-26</div></div>
+              <div class="set-control">
+                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.5.0&quot;]">查看日志</button>
+                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.5.0&quot;,&quot;1.5.0&quot;]"><i class="ti ti-download"></i> 下载</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1237,13 +1265,13 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 
 <!-- 🆕 版本更新弹窗 -->
 <div class="modal-overlay" id="update-modal">
-  <div class="modal" style="max-width:440px;">
-    <div class="modal-header" style="background:linear-gradient(135deg,var(--bgac),var(--s2));border-bottom:1px solid var(--bd);">
+  <div class="modal" style="width:560px;max-width:95vw;max-height:85vh;">
+    <div class="modal-header" style="background:linear-gradient(135deg,var(--bgac),var(--s2));border-bottom:1px solid var(--bd);border-radius:var(--radius) var(--radius) 0 0;">
       <span style="font-size:24px;margin-right:10px;">🚀</span>
       <span class="modal-title" style="font-size:15px;">发现新版本可用！</span>
       <div class="modal-close" data-act="__h98" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div>
     </div>
-    <div class="modal-body" style="padding:24px 24px 16px;">
+    <div class="modal-body" style="padding:20px 24px 16px;">
       <!-- 版本对比 -->
       <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin-bottom:22px;padding:16px;background:var(--s0);border-radius:var(--radius-sm);border:0.5px solid var(--bd);">
         <div style="text-align:center;">
@@ -1264,7 +1292,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
         <div style="font-size:11px;font-weight:600;color:var(--tx2);margin-bottom:8px;display:flex;align-items:center;gap:5px;">
           <i class="ti ti-file-description" style="color:var(--ac)"></i> 更新内容说明
         </div>
-        <div id="update-notes" style="font-size:12px;color:var(--tx2);line-height:1.7;white-space:pre-wrap;background:var(--s0);border-radius:var(--radius-xs);padding:12px 14px;border:0.5px solid var(--bd);max-height:140px;overflow-y:auto;font-family:var(--font);">正在加载...</div>
+        <div id="update-notes" style="font-size:12px;color:var(--tx2);line-height:1.7;white-space:pre-wrap;background:var(--s0);border-radius:var(--radius-xs);padding:12px 14px;border:0.5px solid var(--bd);font-family:var(--font);">正在加载...</div>
       </div>
       <!-- 提示 -->
       <div style="font-size:11px;color:var(--txm);display:flex;align-items:flex-start;gap:7px;background:var(--bgac);border-radius:var(--radius-xs);padding:10px 12px;border:0.5px solid rgba(24,96,168,0.15);line-height:1.6;">
@@ -1292,6 +1320,28 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
     </div>
     <div class="modal-body" style="padding:20px 24px;">
       <div style="margin-bottom:18px;">
+        <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.7.1（2026-12-02）</div>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>更新提醒框的更新内容按新增、优化、修复分组显示了：每组一块淡色卡片，标题加粗变色、带条数。</li>
+          <li>设置里的“关于”改成了“版本与更新”一页：能看更新日志、手动检查更新，下面能下载最近 3 个版本、看每个版本的更新内容。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">优化</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>更新提醒框变宽了，更新内容一次全显示，不用再往下滚；框太高时上下留空、在框里滚。</li>
+          <li>视频链接的卡片中间都有小播放按钮了，脸书、油管这些跟 IG 一个样。</li>
+          <li>素材里只有一个视频链接时，它直接当封面，不再空着。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">修复</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>更新提醒框右上角的圆角补上了，四个角都是圆角了。</li>
+          <li>删光一个素材的图片和链接后，封面跟着清空，不再留着旧封面；从回收站还原后，封面也跟着回来。</li>
+          <li>浏览器登录了脸书时，脸书视频链接抓不到封面：现在抓封面不再带浏览器的登录状态。</li>
+          <li>脸书、IG 的链接读出来的名字几乎都是乱码，现在这两个平台只显示平台名、名字空着。</li>
+          <li>画廊顶部的数量只算了图片，现在连链接也算上了（共 N 张 · M 条链接）。</li>
+        </ul>
+      </div>
+      <div style="margin-bottom:18px;">
         <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.7.0（2026-11-30）</div>
         <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
         <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
@@ -1314,6 +1364,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
         <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
           <li>主界面卡片右键“导出整个素材”又能用了：之前点它没反应，现在点一下就打包下载整个素材的全部图片。</li>
           <li>画廊多选时右键“扔进回收站”那行不再写错成一张图，选几张就写几张。</li>
+          <li>设置 → 关于里“检查更新”和“查看更新日志”点了没反应、整个页面看着像卡住的问题修了：现在点“检查更新”会先变灰写“检查中…”，10 秒没回应就报超时、按钮恢复可用；“查看更新日志”点一下就弹出来。</li>
         </ul>
       </div>
       <div style="margin-bottom:18px;">

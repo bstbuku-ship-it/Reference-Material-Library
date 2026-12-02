@@ -4,7 +4,8 @@
 //   <head> 里，格式固定，正则够用；不要为了 DOMParser 再搭一个 offscreen 文档。
 // - 提取优先级：og:image → twitter:image → og:video:image → <video poster> → JSON-LD thumbnailUrl。
 // - YouTube 不抓页面：视频编号直接拼 i.ytimg.com 的图（和插件里视频卡片封面同一做法）。
-// - 脸书／IG 没登录时页面里根本没有 og:image，抓不到是正常的，不绕登录、不伪装、不重试硬抓。
+// - 脸书／IG 对没登录的请求，页面里有时也没有 og:image，抓不到是正常的，不绕登录、不伪装、不重试硬抓；
+//   抓页面时不带浏览器的登录状态（credentials:'omit'），否则已登录脸书的浏览器会拿到没有封面标签的页面。
 (function (root) {
   'use strict';
   var TIMEOUT_MS = 10000;               // 抓页面最多等 10 秒
@@ -169,7 +170,9 @@
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, TIMEOUT_MS);
     try {
-      var res = await fetch(u.href, { redirect: 'follow', signal: ctrl.signal, headers: { 'Accept': 'text/html,application/xhtml+xml' } });
+      // 🆕 2026-12-02：不带浏览器的 cookie（credentials:'omit'）。脸书对已登录的人返回不带封面标签的网页外壳，
+      // 对没登录的人才返回带 og:image 的页面；抓封面本来就不该带上用户的登录状态。
+      var res = await fetch(u.href, { redirect: 'follow', credentials: 'omit', signal: ctrl.signal, headers: { 'Accept': 'text/html,application/xhtml+xml' } });
       if (!res.ok) return { ok: false, reason: 'http-' + res.status, author: null };
       var html = await res.text();
       if (html.length > MAX_HTML_BYTES) html = html.slice(0, MAX_HTML_BYTES);
