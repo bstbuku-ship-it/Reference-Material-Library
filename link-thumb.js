@@ -42,10 +42,37 @@
     return null;
   }
 
+  // 🆕 v1.7.2 安全修复：抓封面前拦截内网/本地地址，防止借插件请求内网服务（SSRF）。
+  // 域名解析到内网 IP 的情况前端查不到，这里挡明写内网地址的。
+  // 尾点域名（localhost.、example.local.）和不带尾点是同一个主机，
+  // 判断前先去掉末尾的点，否则带尾点就能绕过拦截（审计 L-03）。
+  function isPrivateHost(hostname) {
+    var h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!h) return true;
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+    if (h === '::1' || h === '::' || h.indexOf('::ffff:') === 0 || h.indexOf('fe80:') === 0 || h.indexOf('fc') === 0 && h.indexOf(':') > 0 || h.indexOf('fd') === 0 && h.indexOf(':') > 0) return true;
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (m) {
+      var a = +m[1], b = +m[2], c = +m[3];
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 192 && b === 0 && c === 0) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 198 && (b === 18 || b === 19)) return true;
+    }
+    return false;
+  }
+
+  // 封面图地址同样过内网校验（审计 L-04）：对方页面把 og:image 设成内网地址，
+  // 渲染卡片时浏览器就会向内网发图片请求；内网地址的封面图直接丢弃不用。
   function resolveHttpUrl(u, baseUrl) {
     try {
       var abs = new URL(u, baseUrl);
-      return /^https?:$/.test(abs.protocol) ? abs.href : null;
+      if (!/^https?:$/.test(abs.protocol)) return null;
+      if (isPrivateHost(abs.hostname)) return null;
+      return abs.href;
     } catch (e) { return null; }
   }
 
@@ -162,6 +189,7 @@
     var u;
     try { u = new URL(String(url || '').trim()); } catch (e) { return { ok: false, reason: 'invalid-url', author: null }; }
     if (!/^https?:$/.test(u.protocol)) return { ok: false, reason: 'invalid-url', author: null };
+    if (isPrivateHost(u.hostname)) return { ok: false, reason: 'blocked-host', author: null };
     var ytId = extractYouTubeId(u.href);
     if (ytId) {
       var ytAuthor = await fetchYouTubeAuthor(u.href);
@@ -172,12 +200,53 @@
     try {
       // 🆕 2026-12-02：不带浏览器的 cookie（credentials:'omit'）。脸书对已登录的人返回不带封面标签的网页外壳，
       // 对没登录的人才返回带 og:image 的页面；抓封面本来就不该带上用户的登录状态。
-      var res = await fetch(u.href, { redirect: 'follow', credentials: 'omit', signal: ctrl.signal, headers: { 'Accept': 'text/html,application/xhtml+xml' } });
+      // 🆕 v1.7.2 安全修复：重定向每一跳都校验不是内网地址，防止公开链接 302 跳进内网；
+      // 响应体流式读取，读满 3MB 就停，不再全量读入内存。
+      // 实测（2026-12-07）：扩展后台里 redirect:'manual' 读不到跳转地址（status 0 不透明响应），
+      // 所以先手动跟；遇到不透明响应就改自动跟随，拿到最终地址后再校验一次是不是内网，
+      // 是内网就丢弃不解析（跳转请求本身浏览器已发出，这点残余风险见审计报告）。
+      var res = null, curUrl = u.href;
+      for (var hop = 0; hop <= 5; hop++) {
+        res = await fetch(curUrl, { redirect: 'manual', credentials: 'omit', signal: ctrl.signal, headers: { 'Accept': 'text/html,application/xhtml+xml' } });
+        if (res.status === 0 || res.type === 'opaqueredirect') {
+          res = await fetch(curUrl, { redirect: 'follow', credentials: 'omit', signal: ctrl.signal, headers: { 'Accept': 'text/html,application/xhtml+xml' } });
+          var fin;
+          try { fin = new URL(res.url || curUrl); } catch (e2) { return { ok: false, reason: 'fetch-failed', author: null }; }
+          if (!/^https?:$/.test(fin.protocol) || isPrivateHost(fin.hostname)) return { ok: false, reason: 'blocked-host', author: null };
+          curUrl = fin.href;
+          break;
+        }
+        if (res.status >= 300 && res.status < 400) {
+          var loc = res.headers.get('location');
+          if (!loc || hop === 5) return { ok: false, reason: 'fetch-failed', author: null };
+          var next;
+          try { next = new URL(loc, curUrl); } catch (e3) { return { ok: false, reason: 'fetch-failed', author: null }; }
+          if (!/^https?:$/.test(next.protocol) || isPrivateHost(next.hostname)) return { ok: false, reason: 'blocked-host', author: null };
+          curUrl = next.href;
+          continue;
+        }
+        break;
+      }
       if (!res.ok) return { ok: false, reason: 'http-' + res.status, author: null };
-      var html = await res.text();
+      var html = '';
+      if (res.body && res.body.getReader) {
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder('utf-8');
+        var received = 0;
+        while (received < MAX_HTML_BYTES) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          received += chunk.value.byteLength;
+          html += decoder.decode(chunk.value, { stream: true });
+        }
+        try { await reader.cancel(); } catch (e4) {}
+        html += decoder.decode();
+      } else {
+        html = await res.text();
+      }
       if (html.length > MAX_HTML_BYTES) html = html.slice(0, MAX_HTML_BYTES);
-      var found = extractThumbFromHtml(html, res.url);
-      var author = extractAuthorFromHtml(html, res.url);
+      var found = extractThumbFromHtml(html, curUrl);
+      var author = extractAuthorFromHtml(html, curUrl);
       if (found) return { ok: true, thumb: found.thumb, source: found.source, author: author || null };
       if (/facebook\.com|fb\.com|instagram\.com/i.test(u.hostname)) return { ok: false, reason: 'login-required', author: author || null };
       return { ok: false, reason: 'no-thumb', author: author || null };
@@ -186,7 +255,7 @@
     } finally { clearTimeout(timer); }
   }
 
-  var api = { extractYouTubeId: extractYouTubeId, extractThumbFromHtml: extractThumbFromHtml, extractAuthorFromHtml: extractAuthorFromHtml, fetchYouTubeAuthor: fetchYouTubeAuthor, fetchLinkThumb: fetchLinkThumb, TIMEOUT_MS: TIMEOUT_MS };
+  var api = { isPrivateHost: isPrivateHost, extractYouTubeId: extractYouTubeId, extractThumbFromHtml: extractThumbFromHtml, extractAuthorFromHtml: extractAuthorFromHtml, fetchYouTubeAuthor: fetchYouTubeAuthor, fetchLinkThumb: fetchLinkThumb, TIMEOUT_MS: TIMEOUT_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.LinkThumb = api;
 })(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : null));
