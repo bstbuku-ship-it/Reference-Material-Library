@@ -16,13 +16,15 @@ chrome.action.onClicked.addListener(async () => {
 });
 
 // 🆕 2026-11-30：链接封面缩略图——前台把粘贴的链接发过来，后台抓页面、提 og:image 这类公开封面再回过去。
-// 抓页面要跨域读网页源码，靠 manifest 的 host_permissions（*://*/*，任意新闻站都要用它）。
+// 抓页面要跨域读网页源码，靠 manifest 的 host_permissions（五平台默认授权，其他网站用户授权一次后才抓）。
 // 同一个链接同时只抓一次（_linkThumbInflight）；抓到的封面存在链接记录里，不重复抓。
 // 🆕 2026-12-01：同一趟还把作者名带回来（LinkThumb.fetchLinkThumb 返回的 author），
 // 前台存在链接记录里（authorName），详情和画廊的名字都靠它；读不到就返回 null，不编假名字。
 importScripts('link-thumb.js');
 const _linkThumbInflight = new Map();
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // 🆕 v1.7.2 安全修复：只接受本扩展自己页面发来的消息，其他来源一律不理。
+  if (!sender || sender.id !== chrome.runtime.id) return false;
   if (!msg || msg.type !== 'fetch-link-thumb' || !msg.url) return false;
   const url = String(msg.url);
   if (_linkThumbInflight.has(url)) {
