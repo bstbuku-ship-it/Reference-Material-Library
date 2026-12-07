@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>素材参考库 v1.7.1</title>
+<title>素材参考库 v1.7.2</title>
 <link rel="icon" type="image/png" href="icons/icon-32.png">
 <link rel="stylesheet" href="lib/tabler-icons.min.css">
 <style>
@@ -306,7 +306,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 .link-action.danger:hover { color: var(--txdr); }
 
 #add-link-row { display: flex; gap: 6px; margin-top: 8px; }
-#link-input { flex: 1; height: 30px; font-size: 11px; padding: 0 8px; border-radius: var(--radius-xs); border: 1px solid var(--bd); background: var(--s0); color: var(--tx); transition: border-color .15s; }
+#link-input { flex: 1; height: 30px; min-height: 30px; font-size: 11px; line-height: 1.5; padding: 6px 8px; border-radius: var(--radius-xs); border: 1px solid var(--bd); background: var(--s0); color: var(--tx); transition: border-color .15s; resize: none; overflow-y: auto; font-family: inherit; box-sizing: border-box; }
 #link-input:focus { border-color: var(--ac); }
 #link-input.error { border-color: var(--txdr) !important; background: var(--bgdr); }
 #request-key-name-input.error { border-color: var(--txdr) !important; background: var(--bgdr); }
@@ -465,6 +465,14 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
 .modal-close:hover { background: var(--s1); color: var(--tx); }
 .modal-body { padding: 20px; overflow-y: auto; flex: 1; }
 .modal-footer { padding: 12px 20px; border-top: 1px solid var(--bd); display: flex; justify-content: flex-end; gap: 10px; flex-shrink: 0; background: var(--s1); border-radius: 0 0 var(--radius) var(--radius); }
+
+/* 🆕 v1.7.2：其他网站链接授权弹窗（插件自己的弹窗，先汇总说明，点授权后再走浏览器确认） */
+#link-auth-modal .modal { width: 460px; }
+.link-auth-list { margin-top: 12px; border: 0.5px solid var(--bd); border-radius: var(--radius-sm); background: var(--s1); max-height: 240px; overflow-y: auto; }
+.link-auth-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; font-size: 13px; color: var(--tx); }
+.link-auth-row + .link-auth-row { border-top: 0.5px solid var(--bd); }
+.link-auth-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.link-auth-count { flex-shrink: 0; font-size: 12px; color: var(--txm); }
 
 .form-group { margin-bottom: 16px; }
 .form-label { font-size: 12px; font-weight: 600; color: var(--tx2); margin-bottom: 6px; display: block; }
@@ -721,10 +729,10 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
                 </div>
                 <div id="links-list"></div>
                 <div id="add-link-row">
-                  <input type="text" id="link-input" placeholder="粘贴视频或主页网址…">
+                  <textarea id="link-input" rows="1" placeholder="粘贴视频或主页网址，可一次粘多条…"></textarea>
                   <button class="btn" id="link-add-btn" data-act="__h28" data-evt="click" data-act-args="[]">添加</button>
                 </div>
-                <div id="tiktok-error">⛔ 已拦截限制级国内平台网址</div>
+                <div id="tiktok-error">⛔ 不支持粘贴大陆的网址</div>
               </div>
               <div class="det-section" style="margin-bottom: 0;">
                 <div class="det-label">
@@ -1033,31 +1041,9 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
             <div><div class="set-label">检查更新</div><div class="set-desc">看看有没有新版本。</div></div>
             <div class="set-control"><button class="btn" id="btn-check-update" style="height:28px;" data-act="__h152" data-evt="click" data-act-args="[]">检查更新</button></div>
           </div>
-          <!-- 🆕 2026-12-01：历史版本下载——最近 3 个版本（v1.7.0 官网最新、v1.6.0、v1.5.0），能下载、能跳到对应版本的更新日志 -->
-          <div style="padding-top:18px;margin-top:6px;">
-            <div class="set-label">历史版本下载</div>
-            <div class="set-desc" style="margin-bottom:4px;">最近 3 个版本，需要退回旧版时在这里下载；点“查看日志”看那个版本改了什么。</div>
-            <div class="set-row" style="align-items:center;padding:12px 0;">
-              <div><div class="set-label" style="margin-bottom:2px;">v1.7.0<span style="font-size:10px;font-weight:600;color:var(--txgr);background:var(--bggr);padding:1px 6px;border-radius:4px;margin-left:8px;vertical-align:1px;">官网最新</span></div><div class="set-desc">2026-11-30</div></div>
-              <div class="set-control">
-                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.7.0&quot;]">查看日志</button>
-                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.7.0&quot;,&quot;1.7.0&quot;]"><i class="ti ti-download"></i> 下载</button>
-              </div>
-            </div>
-            <div class="set-row" style="align-items:center;padding:12px 0;">
-              <div><div class="set-label" style="margin-bottom:2px;">v1.6.0</div><div class="set-desc">2026-11-27</div></div>
-              <div class="set-control">
-                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.6.0&quot;]">查看日志</button>
-                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.6.0&quot;,&quot;1.6.0&quot;]"><i class="ti ti-download"></i> 下载</button>
-              </div>
-            </div>
-            <div class="set-row" style="align-items:center;padding:12px 0;">
-              <div><div class="set-label" style="margin-bottom:2px;">v1.5.0</div><div class="set-desc">2026-11-26</div></div>
-              <div class="set-control">
-                <button class="btn" style="height:28px;" data-act="__h182" data-evt="click" data-act-args="[&quot;1.5.0&quot;]">查看日志</button>
-                <button class="btn primary" style="height:28px;" data-act="__h183" data-evt="click" data-act-args="[&quot;v1.5.0&quot;,&quot;1.5.0&quot;]"><i class="ti ti-download"></i> 下载</button>
-              </div>
-            </div>
+          <div class="set-row">
+            <div><div class="set-label">使用教程</div><div class="set-desc">图文教程，点开就能看，也可下载 PDF。</div></div>
+            <div class="set-control"><button class="btn" style="height:28px;" data-act="__h184" data-evt="click" data-act-args="[]">打开教程</button></div>
           </div>
         </div>
       </div>
@@ -1098,6 +1084,25 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
     <div class="modal-footer" style="gap:8px;">
       <button class="btn" data-act="__h154" data-evt="click" data-act-args="[]">取消</button>
       <button class="btn danger" id="generic-confirm-btn" data-act="__h153" data-evt="click" data-act-args="[]"><i class="ti ti-trash"></i> 确定删除</button>
+    </div>
+  </div>
+</div>
+<!-- 🆕 v1.7.2：其他网站链接授权弹窗。没授权的网站链接先不添加，在这里汇总域名和条数；
+     点「授权并添加」后再弹浏览器自带的权限确认窗，允许才添加，拒绝/不添加都不显示这些链接 -->
+<div class="modal-overlay" id="link-auth-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <i class="ti ti-lock" style="color:var(--ac);font-size:20px;margin-right:8px"></i>
+      <span class="modal-title">需要授权的网站</span>
+      <div class="modal-close" data-act="__h186" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div>
+    </div>
+    <div class="modal-body">
+      <div id="link-auth-text" style="font-size:12px;color:var(--tx2);line-height:1.7;">以下网站需要授权后才能添加链接并抓取封面。授权后浏览器还会再弹一次确认窗，点允许才会添加；不授权，这些链接不会加入。</div>
+      <div class="link-auth-list" id="link-auth-list"></div>
+    </div>
+    <div class="modal-footer" style="gap:8px;">
+      <button class="btn" data-act="__h186" data-evt="click" data-act-args="[]">不添加</button>
+      <button class="btn primary" data-act="__h185" data-evt="click" data-act-args="[]"><i class="ti ti-check"></i> 授权并添加</button>
     </div>
   </div>
 </div>
@@ -1319,6 +1324,28 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
       <div class="modal-close" data-act="__h159" data-evt="click" data-act-args="[]"><i class="ti ti-x"></i></div>
     </div>
     <div class="modal-body" style="padding:20px 24px;">
+      <div style="margin-bottom:14px;font-size:12px;color:var(--tx2);">📖 <a href="https://bstbuku-ship-it.github.io/Reference-Material-Library-Tutorial/" target="_blank" rel="noopener" data-act="__h184" data-evt="click" data-act-args="[]" style="color:var(--ac);font-weight:600;">使用教程</a>：图文教程，点开就能看，也可下载 PDF。</div>
+      <div style="margin-bottom:18px;">
+        <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.7.2（2026-12-07）</div>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>设置 → 版本与更新里加了「使用教程」入口，点开就是图文教程，也能下载 PDF。</li>
+          <li>添加链接支持一次粘贴多条，自动批量识别添加（单次最多 100 条）。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">优化</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>链接抓封面新规矩：脸书、IG、推特、YouTube、Pinterest 直接抓，其他网站第一次贴时先弹窗汇总授权，授权后才添加，不授权不添加；大陆网站的链接不支持添加。</li>
+          <li>设置 → 版本与更新里的「历史版本下载」去掉了，页面更清爽。</li>
+          <li>没设封面的素材默认用第一条当封面，删掉后自动沿用下一条，每个素材始终有封面。</li>
+          <li>链接封面没抓到的，打开画廊或详情会自动补抓，抓到后原地填上。</li>
+        </ul>
+        <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">修复</div>
+        <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>修复导入备份文件的安全问题，并加强了导入校验和解压上限，别人给的备份文件更安全。</li>
+          <li>最近使用优先只按修改时间排，单纯查看不再跑到前面。</li>
+          <li>修了几处小问题，界面更稳。</li>
+        </ul>
+      </div>
       <div style="margin-bottom:18px;">
         <div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:6px;">v1.7.1（2026-12-02）</div>
         <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">新增</div>
@@ -1328,6 +1355,9 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
         </ul>
         <div style="font-size:12px;font-weight:600;color:var(--tx2);margin:8px 0 2px;">优化</div>
         <ul style="margin:0;padding-left:18px;font-size:12px;color:var(--tx2);line-height:1.8;">
+          <li>主页素材卡片、画廊图片和链接统一改为自定义指针拖拽排序：按住移动后卡片轻微放大并跟随鼠标，原位置显示占位，其他项目平滑让位；松手后才提交并保存新顺序。</li>
+          <li>拖拽保留多选整体移动；画廊图片与链接仍各自独立排序，不能互相穿插；主页拖动仍会自动切换到默认排序。</li>
+          <li>Instagram 恢复读取公开页面作者名；Facebook 继续只显示平台名，避免乱码或帖子正文被误显示为作者名。</li>
           <li>更新提醒框变宽了，更新内容一次全显示，不用再往下滚；框太高时上下留空、在框里滚。</li>
           <li>视频链接的卡片中间都有小播放按钮了，脸书、油管这些跟 IG 一个样。</li>
           <li>素材里只有一个视频链接时，它直接当封面，不再空着。</li>
@@ -1337,7 +1367,7 @@ body.dark #lib-batch-bar .batch-merge:hover { background: var(--am); opacity: .8
           <li>更新提醒框右上角的圆角补上了，四个角都是圆角了。</li>
           <li>删光一个素材的图片和链接后，封面跟着清空，不再留着旧封面；从回收站还原后，封面也跟着回来。</li>
           <li>浏览器登录了脸书时，脸书视频链接抓不到封面：现在抓封面不再带浏览器的登录状态。</li>
-          <li>脸书、IG 的链接读出来的名字几乎都是乱码，现在这两个平台只显示平台名、名字空着。</li>
+          <li>链接作者名读取策略调整：Instagram 恢复读取公开页面作者名（保留原有可正常读取的能力）；Facebook 仍只显示平台名，避免把乱码或帖子正文误当作者名。</li>
           <li>画廊顶部的数量只算了图片，现在连链接也算上了（共 N 张 · M 条链接）。</li>
         </ul>
       </div>
