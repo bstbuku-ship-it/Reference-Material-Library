@@ -4,6 +4,8 @@
 
 > 一款专为内容创作者设计的本地灵感素材管理工具，以浏览器扩展形态常驻工具栏，一键打开，无需每次手动加载文件。
 
+> 📖 **使用教程**：[图文教程，点开就能看，也可下载 PDF](https://bstbuku-ship-it.github.io/Reference-Material-Library-Tutorial/)
+
 ---
 
 ## ✨ 功能特色
